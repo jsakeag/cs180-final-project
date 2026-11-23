@@ -16,40 +16,30 @@ On macOS, allow camera access for the app you run these from (Terminal or VS Cod
 Keys work in the video window **or** in the terminal you started the app from. Press **h** to show or hide
 the controls on screen.
 
-## Face lenses: `python3 lens.py`
+## Camera app: `python3 camera.py`
 
-Tracks a face mesh on your webcam and warps it (big eyes, slim, smile, alien, ...). Drag the mesh to make your own.
+Your webcam with Snapchat-style face lenses (big eyes, slim, smile, alien, ...) and Instagram-style colour filters,
+together or separately. Drag the face mesh to make your own lens.
 
 | Key | Does |
 |---|---|
+| `n` / `p` | next / previous lens |
 | drag | move mesh vertices (nearby ones follow) |
 | `[` / `]` | brush smaller / bigger |
 | `e` | freeze the frame to edit / back to live |
-| `u` / `r` | undo / clear your edits |
+| `u` / `r` | undo / clear lens edits |
 | `w` | save lens to `lenses/` |
-| `n` / `p` | next / previous lens |
-| `c` | colour filter (from `looks/`) |
 | `g` | mesh overlay on / off |
-| `v` | before / after |
+| `c` / `x` | next / previous colour filter (from `looks/`) |
+| `-` / `=` | colour strength down / up |
+| `l` | lock the colour filter / keep adapting |
+| `v` | view: after / split / before |
 | `space` | snapshot to `out/` |
 | `m` | mirror |
 | `h` | show / hide controls |
 | `q` | quit |
 
-## Live colour filters: `python3 live.py looks/*.json`
-
-Your webcam with a photo-matched colour filter.
-
-| Key | Does |
-|---|---|
-| `n` / `p` | next / previous filter |
-| `-` / `=` | strength down / up |
-| `v` | after / split / before |
-| `l` | lock the filter / keep adapting |
-| `space` | snapshot to `out/` |
-| `m` | mirror |
-| `h` | show / hide controls |
-| `q` | quit |
+Start on a given lens or colour filter: `python3 camera.py --lens alien --look golden`.
 
 ## Make your own colour filter
 
@@ -60,4 +50,4 @@ python3 tune.py looks/golden.json photo.jpg                           # sliders,
 ```
 
 Starter filters are in `filters/looks/` and starter lenses in `filters/lenses/`.
-How it all works, and every option: [`filters/README.md`](filters/README.md).
+How it all works, and every option: [`filters/DETAILS.md`](filters/DETAILS.md).
