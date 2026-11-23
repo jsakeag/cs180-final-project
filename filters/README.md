@@ -50,6 +50,24 @@ Right: view (after / before / split / masks / reference), a region picker with t
 saturation, and an HSL band picker with that band's hue, saturation and lightness.
 **Save filter** writes the settings into the filter `.json`; **Save full-size image** renders to `out/`.
 
+### Live webcam mode (`live.py`)
+
+```bash
+pip install opencv-python
+python3 live.py looks/amber.json                 # one filter
+python3 live.py looks/*.json                     # several: n / p to switch
+```
+
+A Photo Booth-style mirrored preview with the filter applied in real time. Every 2 s (`--refit`) a background
+thread refits the filter to what the camera sees and bakes the global grade into a lookup table, smoothed over time
+(`--smooth`) so it doesn't flicker, and each frame is one table lookup. Like a `.cube`, the live view has no
+regions, clarity or texture; snapshots are re-rendered with the full pipeline.
+
+Keys: **space** snapshot (to `out/live_<filter>_<time>.jpg` plus `_before.jpg`), **n/p** filter, **-/=** strength,
+**v** after/split/before, **l** lock the fit, **m** mirror, **q** quit. Options: `--camera 1`, `--width/--height`,
+and the same control flags as `apply_filter.py`. On macOS, allow camera access for your terminal (or VS Code) in
+System Settings > Privacy & Security > Camera.
+
 ### Region masks (subject / foreground / background)
 
 Masks let the subject, near scenery and the rest be matched separately, e.g. a face to the reference's face and the
