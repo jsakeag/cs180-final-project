@@ -10,6 +10,10 @@ python3 get_sample_photos.py        # optional: ~124 sample photos into data/ (g
 cd filters                          # run everything below from here
 ```
 
+The camera app needs no photos: the starter colour filters (`filters/looks/`) and lenses (`filters/lenses/`) are
+in the repo. The sample photos are only for making new filters or trying the photo tools, and aren't committed;
+the script downloads them (Kodak test set + Unsplash photos via picsum, credits in `data/picsum/CREDITS.md`).
+
 On macOS, allow camera access for the app you run these from (Terminal or VS Code) in
 **System Settings > Privacy & Security > Camera**. If it isn't listed, run once and click **Allow** on the popup.
 
