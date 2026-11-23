@@ -53,7 +53,7 @@ saturation, and an HSL band picker with that band's hue, saturation and lightnes
 ### Live webcam mode (`live.py`)
 
 ```bash
-pip install opencv-python
+pip install opencv-contrib-python
 python3 live.py looks/amber.json                 # one filter
 python3 live.py looks/*.json                     # several: n / p to switch
 ```
@@ -64,9 +64,34 @@ thread refits the filter to what the camera sees and bakes the global grade into
 regions, clarity or texture; snapshots are re-rendered with the full pipeline.
 
 Keys: **space** snapshot (to `out/live_<filter>_<time>.jpg` plus `_before.jpg`), **n/p** filter, **-/=** strength,
-**v** after/split/before, **l** lock the fit, **m** mirror, **q** quit. Options: `--camera 1`, `--width/--height`,
+**v** after/split/before, **l** lock the fit, **m** mirror, **h** controls, **q** quit. Options: `--camera 1`, `--width/--height`,
 and the same control flags as `apply_filter.py`. On macOS, allow camera access for your terminal (or VS Code) in
-System Settings > Privacy & Security > Camera.
+System Settings > Privacy & Security > Camera. Keys work in the video window or in the terminal (`ui.py`).
+
+### Face lenses (`lens.py`)
+
+```bash
+pip install mediapipe opencv-contrib-python
+python3 lens.py                                  # lenses in lenses/ + colour filters in looks/
+```
+
+Snapchat-style face warps on the webcam. MediaPipe tracks a 478-point face mesh every frame (model downloaded to
+`models/` on first run). A lens moves mesh vertices and the frame is warped piecewise-affinely (inverse mapping over
+a Delaunay triangulation, as in face morphing) inside a fixed ring of anchor points, so the background stays put.
+
+Moves are stored in **face coordinates** (origin between the eyes, x along the eye line, y towards the chin, unit =
+eye distance), so a lens follows your head as you move, turn and tilt, and works mirrored or not.
+
+**Edit the mesh:** drag any vertex with the mouse; vertices within the brush radius (`[` / `]`) follow with a
+Gaussian falloff. Press **e** to freeze the frame while you edit, **u** to undo, **r** to clear your edits and
+**w** to save. Presets (`none`, `big_eyes`, `slim`, `smile`, `tiny_mouth`, `alien`, `long_face`) are never
+overwritten: saving an edited preset creates `lenses/<preset>_1.json`; starting from `none` gives `custom_1.json`.
+
+Other keys: **n/p** lens, **c** colour filter from `looks/` (stacked after the warp), **g** mesh overlay, **v**
+before/after, **space** snapshot to `out/`, **m** mirror, **h** help, **q** quit.
+
+A lens `.json` holds `ops` (parametric edits the presets use: `bulge`, `move`, `squeeze`, `stretch`; see
+`facemesh.py`) and `offsets` (478 × 2 per-vertex moves from dragging); both are added together.
 
 ### Region masks (subject / foreground / background)
 

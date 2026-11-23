@@ -1,32 +1,63 @@
 # cs180-final-project
 
-Turn a reference photo into a reusable, Instagram-style filter.
+Photo filters and Snapchat-style face lenses on your webcam.
 
-Pick a photo whose look you like; `filters/` measures its tone and colour, fits that look to any other photo
-(JPEG, PNG or RAW), and lets you fine-tune it with sliders. Subjects, near scenery and backgrounds can be matched
-separately with masks, and the global look can be exported as a `.cube` LUT.
+## Setup
 
 ```bash
-python3 get_sample_photos.py                            # optional: ~124 sample photos -> data/ (gitignored)
-cd filters
-pip install -r requirements.txt
-python3 make_filter.py reference.jpg --name mylook      # -> looks/mylook.json
-python3 apply_filter.py looks/mylook.json photo.jpg     # -> out/photo_mylook.jpg
-python3 tune.py looks/mylook.json photo.jpg             # interactive sliders
-python3 live.py looks/mylook.json                       # live webcam preview (pip install opencv-python)
+pip install -r filters/requirements.txt
+python3 get_sample_photos.py        # optional: ~124 sample photos into data/ (gitignored)
+cd filters                          # run everything below from here
 ```
 
-See [`filters/README.md`](filters/README.md) for all options and how the method works.
+On macOS, allow camera access for the app you run these from (Terminal or VS Code) in
+**System Settings > Privacy & Security > Camera**. If it isn't listed, run once and click **Allow** on the popup.
 
-## Layout
+Keys work in the video window **or** in the terminal you started the app from. Press **h** to show or hide
+the controls on screen.
 
-| Path | What it is |
+## Face lenses: `python3 lens.py`
+
+Tracks a face mesh on your webcam and warps it (big eyes, slim, smile, alien, ...). Drag the mesh to make your own.
+
+| Key | Does |
 |---|---|
-| `get_sample_photos.py` | downloads sample photos (Kodak set + Unsplash via picsum) into `data/`, gitignored |
-| `filters/photofilter.py` | the library: RAW/image loading, fitting, regions, rendering, LUT export |
-| `filters/make_filter.py` | reference photo → filter `.json` |
-| `filters/apply_filter.py` | apply a filter to photos (JPEG/PNG/16-bit TIFF, optional `.cube`) |
-| `filters/tune.py` | slider window with live preview |
-| `filters/live.py` | live webcam mode: the filter applied in real time, snapshots to `out/` |
-| `filters/demo.py` | comparison sheet of several filters on several photos |
-| `filters/reference-lab-raw-style-matching.ipynb` | the notebook the method is ported from (outputs cleared) |
+| drag | move mesh vertices (nearby ones follow) |
+| `[` / `]` | brush smaller / bigger |
+| `e` | freeze the frame to edit / back to live |
+| `u` / `r` | undo / clear your edits |
+| `w` | save lens to `lenses/` |
+| `n` / `p` | next / previous lens |
+| `c` | colour filter (from `looks/`) |
+| `g` | mesh overlay on / off |
+| `v` | before / after |
+| `space` | snapshot to `out/` |
+| `m` | mirror |
+| `h` | show / hide controls |
+| `q` | quit |
+
+## Live colour filters: `python3 live.py looks/*.json`
+
+Your webcam with a photo-matched colour filter.
+
+| Key | Does |
+|---|---|
+| `n` / `p` | next / previous filter |
+| `-` / `=` | strength down / up |
+| `v` | after / split / before |
+| `l` | lock the filter / keep adapting |
+| `space` | snapshot to `out/` |
+| `m` | mirror |
+| `h` | show / hide controls |
+| `q` | quit |
+
+## Make your own colour filter
+
+```bash
+python3 make_filter.py ../data/picsum/picsum_0065.jpg --name golden   # photo you like -> looks/golden.json
+python3 apply_filter.py looks/golden.json photo.jpg                   # -> out/photo_golden.jpg
+python3 tune.py looks/golden.json photo.jpg                           # sliders, live preview
+```
+
+Starter filters are in `filters/looks/` and starter lenses in `filters/lenses/`.
+How it all works, and every option: [`filters/README.md`](filters/README.md).

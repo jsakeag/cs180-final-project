@@ -1,0 +1,1 @@
+{"format": "facelens-1", "name": "alien", "ops": [{"type": "bulge", "at": ["left_eye", "right_eye"], "radius": 0.25, "amount": 0.8}, {"type": "squeeze", "amount": 0.35}, {"type": "bulge", "at": "lips", "radius": 0.25, "amount": -0.4}, {"type": "stretch", "by": [0, 0.1]}], "offsets": null}

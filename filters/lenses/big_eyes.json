@@ -1,0 +1,1 @@
+{"format": "facelens-1", "name": "big_eyes", "ops": [{"type": "bulge", "at": ["left_eye", "right_eye"], "radius": 0.25, "amount": 0.9}], "offsets": null}

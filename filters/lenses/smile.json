@@ -1,0 +1,1 @@
+{"format": "facelens-1", "name": "smile", "ops": [{"type": "move", "at": [61, 291], "by": [0, -0.14], "radius": 0.14}, {"type": "bulge", "at": "lips", "radius": 0.3, "amount": 0.2}], "offsets": null}

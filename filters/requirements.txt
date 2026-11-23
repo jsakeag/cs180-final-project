@@ -5,5 +5,6 @@ matplotlib  # HSL mixer and tune.py
 # optional
 rawpy       # RAW input (.dng, .arw, .cr3, ...)
 tifffile    # 16-bit TIFF output
-opencv-python  # live.py webcam mode
+opencv-contrib-python  # live.py / lens.py webcam (contrib: mediapipe needs it; don't also install opencv-python)
+mediapipe   # lens.py face mesh (downloads a 3.7 MB model on first use)
 # rembg[cpu]  # --auto-subject (downloads a small model on first use)

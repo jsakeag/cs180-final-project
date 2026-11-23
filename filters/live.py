@@ -11,7 +11,7 @@ flicker. Each displayed frame is then a single table lookup, so it runs at
 camera speed. The live view has no regions, clarity or texture (like a .cube
 LUT); snapshots are rendered with the full pipeline.
 
-Keys (in the video window):
+Keys (in the video window or the terminal):
     space   snapshot -> out/live_<filter>_<time>.jpg (and _before.jpg)
     n / p   next / previous filter
     - / =   strength down / up
@@ -32,6 +32,7 @@ from pathlib import Path
 import numpy as np
 
 import photofilter as pf
+import ui
 from make_filter import add_control_args, controls_from_args
 
 try:
@@ -45,6 +46,9 @@ N = 1 << BITS
 LUT_SIZE = 33                   # baked grade, then expanded to the table
 FIT_EDGE = 640                  # webcam frames are fitted at this size (fast enough to refit live)
 VIEWS = ['after', 'split', 'before']
+CONTROLS = [('space', 'snapshot'), ('n / p', 'next / previous filter'), ('- / =', 'strength down / up'),
+            ('v', 'view: after / split / before'), ('l', 'lock the fit / unlock'), ('m', 'mirror'),
+            ('h', 'show / hide controls'), ('q', 'quit')]
 
 
 def expand_table(lut):
@@ -136,11 +140,6 @@ class Grader(threading.Thread):
             self.busy = False
 
 
-def label(img, text, y):
-    for color, width in [((0, 0, 0), 4), ((255, 255, 255), 1)]:
-        cv2.putText(img, text, (12, y), cv2.FONT_HERSHEY_SIMPLEX, .6, color, width, cv2.LINE_AA)
-
-
 def snapshot(bgr, grader, outdir):
     controls, hsl = grader.controls()
     rgb = to_rgb(bgr)
@@ -181,10 +180,14 @@ def main():
     grader.push(frame)
     grader.start()
 
-    win = 'photofilter live (space: snapshot, n/p: filter, -/=: strength, v: view, l: lock, q: quit)'
+    win = 'photofilter live'
     cv2.namedWindow(win, cv2.WINDOW_NORMAL)
+    controls = ui.Controls(CONTROLS)
+    cv2.setMouseCallback(win, lambda ev, x, y, *_: ev == cv2.EVENT_LBUTTONDOWN and controls.click(x, y))
     mirror, view = not args.no_mirror, 0
     message, message_until = '', 0.
+    keys = ui.Keys()
+    print('keys work in the video window or in this terminal (q: quit)')
     fps, t_prev = 0., time.time()
 
     while True:
@@ -217,14 +220,15 @@ def main():
         c, _ = grader.controls()
         status = (f"{grader.filter['name']} ({grader.index + 1}/{len(filters)})  strength {c['strength']:.2f}"
                   f"  {VIEWS[view]}{'  LOCKED' if grader.locked else ''}  {fps:.0f} fps")
-        label(shown, status, 26)
+        ui.label(shown, status, 26)
         if table is None:
-            label(shown, 'fitting...', 52)
+            ui.label(shown, 'fitting...', 52)
         elif now < message_until:
-            label(shown, message, 52)
+            ui.label(shown, message, 52)
+        controls.draw(shown)
         cv2.imshow(win, shown)
 
-        key = cv2.waitKey(1) & 0xFF
+        key = keys.wait(1)
         if key in (ord('q'), 27):
             break
         elif key == ord(' '):
@@ -246,9 +250,12 @@ def main():
             message, message_until = ('fit locked' if grader.locked else 'refitting live'), now + 2
         elif key == ord('m'):
             mirror = not mirror
+        elif key == ord('h'):
+            controls.toggle()
         if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
             break
 
+    keys.close()
     cap.release()
     cv2.destroyAllWindows()
 
