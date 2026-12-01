@@ -14,18 +14,20 @@ install -d -o filters -g filters -m 755 /var/lib/filters /var/lib/filters/subs
 install -d -o filters -g filters -m 750 /var/backups/filters
 
 if [ ! -f /etc/filters.env ]; then
-  umask 077
+  ( umask 077
   cat > /etc/filters.env <<ENV
 FILTERS_DATA=/var/lib/filters
 FILTERS_CODE=$APP/filters
 FILTERS_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
 FILTERS_SECURE=1
 ENV
+  )
 fi
 
 [ -d venv ] || python3 -m venv venv
 venv/bin/pip install -q --upgrade pip >/dev/null
 venv/bin/pip install -q -r platform/requirements.txt
+chmod -R go+rX "$APP"                      # the service runs as 'filters' and must read the code and venv
 
 install -m 644 platform/deploy/filters.service /etc/systemd/system/filters.service
 cat > /etc/cron.d/filters-backup <<CRON
