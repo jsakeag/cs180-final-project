@@ -15,6 +15,9 @@ Colour filters: made from a reference photo with make_filter.py. They're
 refitted to what the camera sees every --refit seconds and applied after the
 lens. Snapshots re-render the colour with the full pipeline.
 
+Effects: layer stacks from stacks/ (glow, grain, vignette, gradients...,
+each with a blend mode and opacity; see layers.py), applied last.
+
 Keys work in the video window or the terminal; h shows / hides them on screen.
 """
 import argparse
@@ -25,6 +28,7 @@ import cv2
 import numpy as np
 
 import facemesh as fm
+import layers as L
 import livegrade as lg
 import photofilter as pf
 import ui
@@ -43,6 +47,7 @@ CONTROLS = [
     ('c / x', 'next / previous colour filter'),
     ('- / =', 'colour strength down / up'),
     ('l', 'lock colour fit / unlock'),
+    ('f / d', 'next / previous effect stack'),
     ('v', 'view: after / split / before'),
     ('space', 'snapshot'),
     ('m', 'mirror'),
@@ -81,6 +86,9 @@ class App:
             self.ci = 0                                       # filters named on the command line: start on the first
         if self.ci >= 0:
             self.grader.index = self.ci
+        # effect stacks
+        self.stacks = [L.Stack(s) for s in L.list_stacks()]
+        self.si = _pick([s.stack for s in self.stacks], args.fx, 'effect stack') if args.fx else -1
         # state
         self.tracker = fm.FaceTracker()
         self.mirror = not args.no_mirror
@@ -100,6 +108,10 @@ class App:
     @property
     def colour_on(self):
         return self.ci >= 0 and self.grader is not None
+
+    @property
+    def stack(self):
+        return self.stacks[self.si] if self.si >= 0 else None
 
     def say(self, text, secs=2.5):
         self.message, self.message_until = text, time.time() + secs
@@ -176,6 +188,8 @@ class App:
         out = warped
         if self.colour_on and self.grader.table is not None:
             out = lg.apply_table(warped, self.grader.table)
+        if self.stack is not None:
+            out = self.stack.bgr(out)
         return warped, out, dst
 
     def compose(self, frame, out, dst, fps):
@@ -209,7 +223,8 @@ class App:
             colour = f"{self.grader.filter['name']} {c['strength']:.2f}{' locked' if self.grader.locked else ''}"
         else:
             colour = 'none'
-        status = (f"lens {self.lens['name']}{edited}   colour {colour}   {view}"
+        fx = self.stack.name if self.stack is not None else 'none'
+        status = (f"lens {self.lens['name']}{edited}   colour {colour}   fx {fx}   {view}"
                   f"{'   FROZEN' if self.frozen else ''}   {fps:.0f} fps")
         ui.label(shown, status, 24)
         y = 50
@@ -226,11 +241,12 @@ class App:
         outdir = Path(self.args.outdir)
         outdir.mkdir(parents=True, exist_ok=True)
         look = self.grader.filter['name'] if self.colour_on else 'none'
-        stem = outdir / f"cam_{self.lens['name']}_{look}_{time.strftime('%Y%m%d-%H%M%S')}"
-        if self.colour_on:
-            pf.save_image(lg.grade_full(warped, self.grader), f'{stem}.jpg')   # full colour pipeline
-        else:
-            cv2.imwrite(f'{stem}.jpg', warped, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        fx = f'_{self.stack.name}' if self.stack is not None else ''
+        stem = outdir / f"cam_{self.lens['name']}_{look}{fx}_{time.strftime('%Y%m%d-%H%M%S')}"
+        rgb = lg.grade_full(warped, self.grader) if self.colour_on else lg.to_rgb(warped)   # full colour pipeline
+        if self.stack is not None:
+            rgb = self.stack(rgb)
+        pf.save_image(rgb, f'{stem}.jpg')
         cv2.imwrite(f'{stem}_before.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
         self.say(f'saved {stem}.jpg')
 
@@ -258,6 +274,12 @@ class App:
             else:
                 self.grader.locked = not self.grader.locked
                 self.say('colour fit locked' if self.grader.locked else 'colour adapting live')
+        elif k in ('f', 'd'):
+            if not self.stacks:
+                self.say('no effect stacks in stacks/')
+            else:
+                self.si = (self.si + 1 + (1 if k == 'f' else -1)) % (len(self.stacks) + 1) - 1
+                self.say(f'effects: {self.stack.name if self.stack is not None else "none"}')
         elif k in ('[', ']'):
             self.brush = float(np.clip(self.brush * (1.25 if k == ']' else .8), .03, 1.5))
         elif k == 'e':
@@ -339,6 +361,7 @@ def main():
     ap.add_argument('looks', nargs='*', help='colour filter .json files (default: all in looks/)')
     ap.add_argument('--lens', help='lens to start with (name in lenses/)')
     ap.add_argument('--look', help='colour filter to start with (name)')
+    ap.add_argument('--fx', help='effect stack to start with (name in stacks/)')
     ap.add_argument('--camera', type=int, default=0, help='camera index (default 0)')
     ap.add_argument('--width', type=int, default=1280)
     ap.add_argument('--height', type=int, default=720)

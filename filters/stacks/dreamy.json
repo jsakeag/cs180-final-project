@@ -1,0 +1,37 @@
+{
+  "format": "layerstack-1",
+  "name": "dreamy",
+  "layers": [
+    {
+      "type": "blur",
+      "blend": "normal",
+      "opacity": 0.3,
+      "radius": 0.008
+    },
+    {
+      "type": "glow",
+      "blend": "screen",
+      "opacity": 0.45,
+      "radius": 0.035,
+      "threshold": 0.6
+    },
+    {
+      "type": "gradient",
+      "blend": "soft_light",
+      "opacity": 0.45,
+      "colors": [
+        "#ffd1e8",
+        "#b8c6ff"
+      ],
+      "angle": 60
+    },
+    {
+      "type": "vignette",
+      "blend": "screen",
+      "opacity": 0.3,
+      "amount": 0.6,
+      "color": "#ffffff",
+      "radius": 0.6
+    }
+  ]
+}

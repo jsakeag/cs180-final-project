@@ -22,8 +22,8 @@ the controls on screen.
 
 ## Camera app: `python3 camera.py`
 
-Your webcam with Snapchat-style face lenses (big eyes, slim, smile, alien, ...) and Instagram-style colour filters,
-together or separately. Drag the face mesh to make your own lens.
+Your webcam with Snapchat-style face lenses (big eyes, slim, smile, alien, ...), Instagram-style colour filters and
+Photoshop-style effect layers (glow, grain, vignette, gradients), together or separately. Drag the face mesh to make your own lens.
 
 | Key | Does |
 |---|---|
@@ -37,13 +37,14 @@ together or separately. Drag the face mesh to make your own lens.
 | `c` / `x` | next / previous colour filter (from `looks/`) |
 | `-` / `=` | colour strength down / up |
 | `l` | lock the colour filter / keep adapting |
+| `f` / `d` | next / previous effect stack (from `stacks/`) |
 | `v` | view: after / split / before |
 | `space` | snapshot to `out/` |
 | `m` | mirror |
 | `h` | show / hide controls |
 | `q` | quit |
 
-Start on a given lens or colour filter: `python3 camera.py --lens alien --look golden`.
+Start on a given lens, colour filter or effect stack: `python3 camera.py --lens alien --look golden --fx film`.
 
 ## Make your own colour filter
 
@@ -53,5 +54,16 @@ python3 apply_filter.py looks/golden.json photo.jpg                   # -> out/p
 python3 tune.py looks/golden.json photo.jpg                           # sliders, live preview
 ```
 
-Starter filters are in `filters/looks/` and starter lenses in `filters/lenses/`.
+## Make your own effect stack
+
+An effect stack is a list of layers (glow, blur, mono, grain, vignette, solid colour, gradient, texture image), each
+with a Photoshop blend mode and an opacity, in a small JSON file. Copy one from `filters/stacks/` and edit it:
+
+```bash
+python3 layers.py stacks/film.json photo.jpg       # -> out/photo_film.jpg
+python3 -m pytest tests                             # blend modes checked against mock-photoshop's golden images
+```
+
+Starter filters are in `filters/looks/`, starter lenses in `filters/lenses/` and starter effect stacks
+(`dreamy`, `film`, `noir`, `sunset`) in `filters/stacks/`.
 How it all works, and every option: [`filters/DETAILS.md`](filters/DETAILS.md).

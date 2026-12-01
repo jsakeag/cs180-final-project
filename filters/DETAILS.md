@@ -78,6 +78,8 @@ doesn't flicker; each frame is then one table lookup (~15 ms at 720p). Like a `.
 regions, clarity or texture; snapshots (`out/cam_<lens>_<filter>_<time>.jpg` plus `_before.jpg`) re-render the
 colour with the full pipeline.
 
+**Effect stacks** (`layers.py`), applied last; `f` / `d` cycle through `stacks/`. See below.
+
 ### Region masks (subject / foreground / background)
 
 Masks let the subject, near scenery and the rest be matched separately, e.g. a face to the reference's face and the
@@ -116,6 +118,44 @@ python3 apply_filter.py looks/portrait.json me.jpg --auto-subject # detect it (p
 | `zones` | 0×5 | −0.2–0.2 each | lift blacks, shadows, midtones, highlights, whites |
 | `hsl` | 0 | | per band `[hue°, saturation, lightness]`; bands red, orange, yellow, green, aqua, blue, purple, magenta |
 | `clarity`, `texture` | 0 | −0.5–0.5 | local contrast at coarse / fine scale |
+
+## Effect stacks (`layers.py`)
+
+Photoshop-style layers over the photo or frame, ported from the sister project mock-photoshop (`core/src/blend.cpp`,
+`core/src/compositor.cpp`). A stack is JSON in `stacks/`; layers are composited bottom to top:
+
+```json
+{"format": "layerstack-1", "name": "film", "layers": [
+  {"type": "solid",    "blend": "soft_light", "opacity": 0.35, "color": "#ffb46b"},
+  {"type": "grain",    "blend": "overlay",    "opacity": 1.0,  "amount": 0.045, "size": 1.5},
+  {"type": "vignette", "blend": "multiply",   "opacity": 0.8,  "amount": 0.5}]}
+```
+
+| Type | Makes | Options (defaults) | Typical blend |
+|---|---|---|---|
+| `glow` | bright parts of the image below, blurred | `radius` .03 (of long edge), `threshold` .5, `intensity` 1 | screen |
+| `blur` | the image below, blurred | `radius` .01 | normal, low opacity |
+| `mono` | the image below in black and white | | normal |
+| `grain` | noise around mid grey, new every frame | `amount` .12, `size` 1.5 px, `mono` true, `seed` | overlay / soft light |
+| `vignette` | white centre fading to `color` at the edges | `amount` .6, `radius` .55, `softness` .45, `color` black | multiply |
+| `solid` | one colour | `color` | soft light / overlay |
+| `gradient` | linear gradient through `colors` | `colors`, `angle` 90 (top to bottom) | overlay / soft light |
+| `image` | a texture file scaled to cover (PNG alpha kept) | `path` (relative to `filters/`) | screen / multiply |
+
+Every layer also takes `blend` (default `normal`), `opacity` (1) and `visible` (true). Colours are `"#rrggbb"`,
+0–255 or 0–1 triples. Blend modes, in Photoshop's order: `normal`, `multiply`, `screen`, `overlay`, `soft_light`,
+`hard_light`, `color_dodge`, `color_burn`, `darken`, `lighten`, `difference` (names like `"Soft Light"` work too).
+
+How it works:
+
+- `blend()` is the full premultiplied-RGBA compositor from mock-photoshop: the mode acts only where both layers have
+  coverage. The tests check it against mock-photoshop's golden images (`tests/golden/`, within 1/255).
+- Photos and frames are opaque, which simplifies it to `base + cover · (mode(base, layer) − base)` on straight RGB
+  (`blend_opaque`, tested equal to `blend`). That's what stacks use.
+- A one-colour layer is a curve per channel, so it is tabulated (4096 entries) and applied with `cv2.remap`.
+  Overlay and soft light are rewritten without branches, and glow is thresholded and blurred on a shrunk copy.
+- Speed at 720p: 25–40 ms per frame for the starter stacks (vs. ~400 ms for the naive per-layer premultiplied version).
+  Vignettes, gradients and textures are made once per frame size.
 
 ## How it works (`photofilter.py`)
 

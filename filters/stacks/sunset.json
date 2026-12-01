@@ -1,0 +1,9 @@
+{
+  "format": "layerstack-1",
+  "name": "sunset",
+  "layers": [
+    {"type": "gradient", "blend": "overlay", "opacity": 0.55, "colors": ["#ff9a3c", "#ff4e7a", "#5b2a86"], "angle": 90},
+    {"type": "glow", "blend": "screen", "opacity": 0.45, "radius": 0.04, "threshold": 0.55},
+    {"type": "vignette", "blend": "multiply", "opacity": 0.6, "amount": 0.5, "color": "#3a0f4a"}
+  ]
+}
