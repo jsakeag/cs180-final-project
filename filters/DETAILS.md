@@ -141,6 +141,7 @@ Photoshop-style layers over the photo or frame, ported from the sister project m
 | `solid` | one colour | `color` | soft light / overlay |
 | `gradient` | linear gradient through `colors` | `colors`, `angle` 90 (top to bottom) | overlay / soft light |
 | `image` | a texture file scaled to cover (PNG alpha kept) | `path` (relative to `filters/`) | screen / multiply |
+| `paint` | face paint warped onto the face (needs a face; no `mask`) | `path`: RGBA PNG from camera.py | normal |
 
 Every layer also takes `blend` (default `normal`), `opacity` (1), `visible` (true) and an optional `mask`. Colours are `"#rrggbb"`,
 0–255 or 0–1 triples. Blend modes, in Photoshop's order: `normal`, `multiply`, `screen`, `overlay`, `soft_light`,
@@ -171,6 +172,17 @@ lens and coloured irises grow with `big_eyes`. Without a face, masked layers are
 
 A masked layer is blended only inside its mask's bounding box, and layers with the same mask share it, so `glam`
 costs about the same as `film` (~35 ms at 720p); `portrait` (background blur) is ~50 ms.
+
+### Face paint (`facepaint.py`)
+
+Paint is stored in a texture laid out on a fixed frontal "flat face" (`face_uv.npy`: the mesh of a frontal Kodak face,
+rotated to face the camera using MediaPipe's depth, then made left-right symmetric by averaging each point with its
+mirror partner), plus two rings of points around the face oval (1.35x and 1.8x) so paint can extend past the face.
+The flat face is Delaunay-triangulated once. Each frame the same triangles are drawn into a triangle-id map, each
+pixel is mapped to the texture by its triangle's affine transform, and the texture is sampled (premultiplied, so
+edges don't go dark). Fixed triangles mean a turned face compresses the paint instead of folding it; triangles that
+flip are on the far side and aren't drawn. Painting maps the mouse back to the texture the same way; brush size is in
+face units. ~10 ms per frame at 720p.
 
 How it works:
 

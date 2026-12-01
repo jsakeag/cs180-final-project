@@ -121,6 +121,8 @@ def test_vignette_darkens_corners_not_centre():
 @pytest.mark.parametrize('path', sorted((HERE.parent / 'stacks').glob('*.json')), ids=lambda p: p.stem)
 def test_starter_stacks(path):
     stack = L.Stack(L.load_stack(path))
+    if stack.needs_face:
+        pytest.skip('needs a face: see test_facemask.py / test_facepaint.py')
     img = np.random.default_rng(1).random((72, 128, 3), dtype='float32')
     out = stack(img)
     assert out.shape == img.shape and out.dtype == np.float32

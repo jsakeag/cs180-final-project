@@ -38,6 +38,7 @@ Photoshop-style effect layers (glow, grain, vignette, gradients), together or se
 | `-` / `=` | colour strength down / up |
 | `l` | lock the colour filter / keep adapting |
 | `f` / `d` | next / previous effect stack (from `stacks/`) |
+| `b` | paint mode on / off: drag to paint on the face (`k` colour, `j` eraser, `[` `]` size, `u` / `r` undo / clear, `w` save) |
 | `v` | view: after / split / before |
 | `space` | snapshot to `out/` |
 | `m` | mirror |
@@ -67,5 +68,11 @@ python3 -m pytest tests                             # blend modes checked agains
 ```
 
 Starter filters are in `filters/looks/`, starter lenses in `filters/lenses/` and starter effect stacks
-(`dreamy`, `film`, `noir`, `sunset`, and face-masked `glam` and `portrait`) in `filters/stacks/`.
+(`dreamy`, `film`, `noir`, `sunset`, face-masked `glam` and `portrait`, and face-painted `cat`) in `filters/stacks/`.
+
+## Face paint
+
+In the camera app press `b` and drag on your face: the paint sticks to the face as you move, and can go a little past
+it (ears, hair). `w` saves it as `paints/paint_N.png` plus a stack `stacks/paint_N.json`, so it shows up with `f` / `d`
+and can be combined with other layers.
 How it all works, and every option: [`filters/DETAILS.md`](filters/DETAILS.md).

@@ -15,6 +15,9 @@ Colour filters: made from a reference photo with make_filter.py. They're
 refitted to what the camera sees every --refit seconds and applied after the
 lens. Snapshots re-render the colour with the full pipeline.
 
+Face paint: press b and drag to paint on the face; the paint follows the
+face (facepaint.py). w saves it as a paint layer in stacks/.
+
 Effects: layer stacks from stacks/ (glow, grain, vignette, gradients...,
 each with a blend mode and opacity; see layers.py), applied last. A layer
 can be masked to a face region (lips, eyes, skin, background...) and follows
@@ -30,6 +33,7 @@ import cv2
 import numpy as np
 
 import facemesh as fm
+import facepaint as fp
 import layers as L
 import livegrade as lg
 import photofilter as pf
@@ -37,6 +41,9 @@ import ui
 from make_filter import add_control_args, controls_from_args
 
 PICK_PX = 18            # how close a click must be to a vertex
+PALETTE = [('white', (1, 1, 1)), ('black', (.05, .05, .05)), ('red', (.9, .1, .15)), ('pink', (1, .45, .7)),
+           ('orange', (1, .55, .1)), ('yellow', (1, .9, .2)), ('green', (.2, .8, .3)), ('blue', (.2, .5, 1)),
+           ('purple', (.6, .3, .9)), ('gold', (.85, .65, .2))]
 VIEWS = ['after', 'split', 'before']
 CONTROLS = [
     ('n / p', 'next / previous lens'),
@@ -50,6 +57,8 @@ CONTROLS = [
     ('- / =', 'colour strength down / up'),
     ('l', 'lock colour fit / unlock'),
     ('f / d', 'next / previous effect stack'),
+    ('b', 'paint mode on / off (drag to paint)'),
+    ('k / j', 'paint: next colour / eraser'),
     ('v', 'view: after / split / before'),
     ('space', 'snapshot'),
     ('m', 'mirror'),
@@ -101,6 +110,13 @@ class App:
         self.drag = None                    # (vertex, last mouse position)
         self.hover = None
         self.undo = []
+        # face paint
+        self.painting, self.erase, self.pi = False, False, 0
+        self.paint = fp.new_texture()
+        self.paint_layer = L.Stack({'name': 'paint', 'layers': [{'type': 'paint', 'texture': self.paint}]})
+        self.paint_undo, self.paint_used = [], False
+        self.stroke_uv = None                 # last painted texture point while the button is down
+        self.mouse = None
         self.message, self.message_until = '', 0.
 
     @property
@@ -128,7 +144,33 @@ class App:
         i = int(np.argmin(d))
         return i if d[i] <= PICK_PX else None
 
+    def paint_at(self, x, y):
+        if self.dst is None:
+            return
+        uv = fp.frame_to_uv(self.dst, (x, y))
+        if uv is None:
+            self.stroke_uv = None
+            return
+        fp.stroke(self.paint, self.stroke_uv if self.stroke_uv is not None else uv, uv,
+                  self.brush * fp.PX_PER_UNIT, PALETTE[self.pi][1], erase=self.erase)
+        self.stroke_uv = uv
+        self.paint_used = True
+
     def on_mouse(self, event, x, y, flags, _):
+        self.mouse = (x, y)
+        if self.painting:
+            if event == cv2.EVENT_LBUTTONDOWN:
+                if self.controls.click(x, y):
+                    return
+                self.paint_undo = (self.paint_undo + [np.uint8(self.paint * 255 + .5)])[-10:]
+                self.stroke_uv = None
+                self.drag = 'paint'
+                self.paint_at(x, y)
+            elif event == cv2.EVENT_MOUSEMOVE and self.drag == 'paint':
+                self.paint_at(x, y)
+            elif event == cv2.EVENT_LBUTTONUP:
+                self.drag, self.stroke_uv = None, None
+            return
         if event == cv2.EVENT_LBUTTONDOWN:
             if self.controls.click(x, y):
                 return
@@ -169,6 +211,25 @@ class App:
         fm.save_lens(lens, fm.LENS_DIR / f"{lens['name']}.json")
         self.say(f"saved {lens['path']}")
 
+    def save_paint(self):
+        if not self.paint_used or self.paint[..., 3].max() <= 0:
+            self.say('nothing painted yet')
+            return
+        k = 1
+        while (fp.PAINT_DIR / f'paint_{k}.png').exists() or (L.STACK_DIR / f'paint_{k}.json').exists():
+            k += 1
+        name = f'paint_{k}'
+        png = fp.PAINT_DIR / f'{name}.png'
+        fp.save_texture(self.paint, png)
+        rel = png.relative_to(fp.HERE) if png.is_relative_to(fp.HERE) else png
+        stack = {'name': name, 'layers': [{'type': 'paint', 'blend': 'normal', 'opacity': 1.0, 'path': str(rel)}]}
+        L.save_stack(stack, L.STACK_DIR / f'{name}.json')
+        self.stacks.append(L.Stack(L.load_stack(L.STACK_DIR / f'{name}.json')))
+        self.si = len(self.stacks) - 1                   # show it as the effect stack...
+        self.paint[:] = 0                                # ...instead of the live canvas
+        self.paint_undo, self.paint_used = [], False
+        self.say(f'saved stacks/{name}.json (paint in paints/{name}.png); f / d to switch')
+
     # --- colour -------------------------------------------------------------
     def set_colour(self, step):
         if not self.looks:
@@ -192,6 +253,8 @@ class App:
             out = lg.apply_table(warped, self.grader.table)
         if self.stack is not None:
             out = self.stack.bgr(out, dst)              # face masks follow the lens-moved landmarks
+        if self.paint_used and dst is not None:
+            out = self.paint_layer.bgr(out, dst)         # live canvas, on top
         self.dst = dst
         return warped, out, dst
 
@@ -205,7 +268,14 @@ class App:
             shown[:, :half] = frame[:, :half]
         else:
             shown = out.copy()
-        if dst is not None and self.mesh and view != 'before':
+        if self.painting and view != 'before':
+            if dst is not None and self.mesh:
+                shown = fm.draw_mesh(shown, dst, alpha=.15, contours=False)
+            if self.mouse is not None and dst is not None:
+                r = max(int(self.brush * fm.face_scale(dst)), 2)
+                col = tuple(int(255 * v) for v in PALETTE[self.pi][1][::-1])
+                cv2.circle(shown, self.mouse, r, (255, 255, 255) if self.erase else col, 1, cv2.LINE_AA)
+        elif dst is not None and self.mesh and view != 'before':
             shown = fm.draw_mesh(shown, dst)
             if self.frozen or self.drag is not None or self.hover is not None:
                 for p in np.round(dst).astype(int):
@@ -227,7 +297,8 @@ class App:
         else:
             colour = 'none'
         fx = self.stack.name if self.stack is not None else 'none'
-        status = (f"lens {self.lens['name']}{edited}   colour {colour}   fx {fx}   {view}"
+        paint = f"   PAINT {'eraser' if self.erase else PALETTE[self.pi][0]}" if self.painting else ''
+        status = (f"lens {self.lens['name']}{edited}   colour {colour}   fx {fx}   {view}{paint}"
                   f"{'   FROZEN' if self.frozen else ''}   {fps:.0f} fps")
         ui.label(shown, status, 24)
         y = 50
@@ -249,6 +320,8 @@ class App:
         rgb = lg.grade_full(warped, self.grader) if self.colour_on else lg.to_rgb(warped)   # full colour pipeline
         if self.stack is not None:
             rgb = self.stack(rgb, self.dst)
+        if self.paint_used:
+            rgb = self.paint_layer(rgb, self.dst)
         pf.save_image(rgb, f'{stem}.jpg')
         cv2.imwrite(f'{stem}_before.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
         self.say(f'saved {stem}.jpg')
@@ -288,6 +361,26 @@ class App:
         elif k == 'e':
             self.frozen = not self.frozen and self.pts is not None
             self.say('frozen: drag vertices, e to go live' if self.frozen else 'live')
+        elif k == 'b':
+            self.painting = not self.painting
+            self.drag = self.hover = None
+            self.say('paint mode: drag on the face (k colour, j eraser, [ ] size, w save, b to stop)'
+                     if self.painting else 'paint mode off: drag moves mesh vertices')
+        elif k == 'k':
+            self.pi, self.erase = (self.pi + 1) % len(PALETTE), False
+            self.say(f'paint colour: {PALETTE[self.pi][0]}')
+        elif k == 'j':
+            self.erase = not self.erase
+            self.say('eraser' if self.erase else f'paint colour: {PALETTE[self.pi][0]}')
+        elif k == 'u' and self.painting:
+            if self.paint_undo:
+                self.paint[:] = self.paint_undo.pop().astype('float32') / 255
+        elif k == 'r' and self.painting:
+            self.paint_undo = (self.paint_undo + [np.uint8(self.paint * 255 + .5)])[-10:]
+            self.paint[:] = 0
+            self.say('paint cleared (u to undo)')
+        elif k == 'w' and self.painting:
+            self.save_paint()
         elif k == 'u':
             if self.undo:
                 self.lens['offsets'][:] = self.undo.pop()

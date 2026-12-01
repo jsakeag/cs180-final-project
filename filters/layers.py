@@ -280,6 +280,10 @@ def src_image(img, layer, cache):
     return cache[key]
 
 
+def src_paint(img, layer, cache):
+    raise RuntimeError('paint layers are drawn by Stack (they need the face)')   # listed for validation
+
+
 SOURCES = {
     'glow': src_glow,
     'blur': src_blur,
@@ -289,6 +293,7 @@ SOURCES = {
     'solid': src_solid,
     'gradient': src_gradient,
     'image': src_image,
+    'paint': src_paint,
 }
 
 
@@ -306,6 +311,11 @@ def check_stack(stack):
         layer['blend'] = mode_key(layer.get('blend', 'normal'))
         layer.setdefault('opacity', 1.)
         layer.setdefault('visible', True)
+        if layer['type'] == 'paint':
+            if layer.get('mask') is not None:
+                raise ValueError(f'layer {i}: paint layers are already on the face; they take no mask')
+            if 'path' not in layer and 'texture' not in layer:
+                raise ValueError(f'layer {i}: paint layer needs "path" (an RGBA PNG made in camera.py)')
         if layer.get('mask') is not None:
             import facemask                         # needs mediapipe: only imported for masked stacks
             try:
@@ -368,7 +378,7 @@ class Stack:
 
     @property
     def needs_face(self):
-        return any(layer.get('mask') is not None for layer in self.stack['layers'])
+        return any(layer.get('mask') is not None or layer['type'] == 'paint' for layer in self.stack['layers'])
 
     def __call__(self, rgb, face=None):
         """Float RGB (H, W, 3) in [0, 1] -> float RGB with every visible layer composited on top.
@@ -384,6 +394,9 @@ class Stack:
         for layer, cache in zip(self.stack['layers'], self.caches):
             opacity = float(np.clip(layer['opacity'], 0, 1)) * self.opacity
             if not layer['visible'] or opacity <= 0:
+                continue
+            if layer['type'] == 'paint':
+                out = self._paint(out, layer, cache, opacity, face)
                 continue
             if layer.get('mask') is not None:
                 out = self._masked(out, layer, cache, opacity, face, masks)
@@ -418,6 +431,24 @@ class Stack:
         if alpha is not None:
             cover = cover * alpha[box]
         out[box] = blend_opaque(layer['blend'], out[box], colour, cover)
+        return out
+
+    @staticmethod
+    def _paint(out, layer, cache, opacity, face):
+        """Warp a face paint texture onto the face and blend it there. Writes into out."""
+        import facepaint
+        if face is None:
+            return out
+        tex = layer.get('texture')                      # a live texture (camera.py), else the file
+        if tex is None:
+            if 'texture' not in cache:
+                cache['texture'] = facepaint.load_texture(layer['path'])
+            tex = cache['texture']
+        r = facepaint.render(tex, face, out.shape)
+        if r is None:
+            return out
+        colour, alpha, box = r
+        out[box] = blend_opaque(layer['blend'], out[box], colour, alpha * np.float32(opacity))
         return out
 
     def bgr(self, bgr, face=None):

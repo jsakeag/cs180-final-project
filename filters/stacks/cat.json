@@ -1,0 +1,12 @@
+{
+  "format": "layerstack-1",
+  "name": "cat",
+  "layers": [
+    {
+      "type": "paint",
+      "blend": "normal",
+      "opacity": 1.0,
+      "path": "paints/cat.png"
+    }
+  ]
+}
