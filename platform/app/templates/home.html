@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "macros.html" import grid %}
+{% block main %}
+{% if not days %}
+  <section class="prompt"><p class="day">{{ today }}</p><h1>No prompt today yet.</h1>
+  <p>Check the <a href="/archive">archive</a> in the meantime.</p></section>
+{% endif %}
+{% for d in days %}
+<section class="prompt {{ 'today' if d.is_today else 'yesterday' }}">
+  <p class="day">{{ 'Today' if d.is_today else 'Yesterday' }} · {{ d.day }}</p>
+  <h1>{{ d.text }}</h1>
+  <p class="sub">{{ d.count }} filter{{ '' if d.count == 1 else 's' }} ·
+    {% if d.is_today %}submissions open until midnight{% else %}voting closes {{ d.closes }}{% endif %} (Pacific)</p>
+  <p class="actions">
+    {% if d.count >= 2 %}<a class="button" href="/vote/{{ d.day }}">Vote</a>{% endif %}
+    <a class="button ghost" href="/day/{{ d.day }}">All filters</a>
+    {% if d.is_today %}<a class="button ghost" href="/join">Submit one</a>{% endif %}
+  </p>
+  {% if d.ranked %}{{ grid(d.ranked) }}{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

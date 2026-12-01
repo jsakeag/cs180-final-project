@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Make filters · Filter of the Day{% endblock %}
+{% block main %}
+{% if token %}
+<section class="prompt compact">
+  <h1>Welcome, {{ name }}.</h1>
+  <p>This is your upload token. It's shown <strong>once</strong>; save it now.</p>
+  <pre class="token">{{ token }}</pre>
+  <p>In the project's <code>filters/</code> folder, save it on your machine:</p>
+  <pre>python3 submit.py --server {{ server }} --token {{ token }}</pre>
+</section>
+{% else %}
+<section class="prompt compact">
+  <h1>Make filters</h1>
+  <p>Anyone can vote. To submit filters you need an invite code from the class.</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post" action="/join" class="join">
+    <label>Invite code <input name="code" required autocomplete="off"></label>
+    <label>Display name <input name="name" required maxlength="30"></label>
+    <button class="button" type="submit">Get my upload token</button>
+  </form>
+</section>
+{% endif %}
+<section class="howto">
+  <h2>How to submit</h2>
+  <ol>
+    <li>Get the code: the <code>filters/</code> folder of the CS180 project, then <code>pip install -r requirements.txt</code>.</li>
+    <li>Make a filter for today's prompt with any mix of:
+      <ul>
+        <li>a <strong>colour look</strong> from a photo you like: <code>python3 make_filter.py photo.jpg --name mylook</code>, tweak with <code>tune.py</code></li>
+        <li>a <strong>face lens</strong>: <code>python3 camera.py</code>, drag the mesh, <kbd>w</kbd> to save</li>
+        <li>an <strong>effect stack</strong>: copy a file in <code>stacks/</code> and edit it, or paint on your face in <code>camera.py</code> (<kbd>b</kbd>, then <kbd>w</kbd>)</li>
+      </ul></li>
+    <li>Preview it on the test photos: <code>python3 submit.py --look looks/mylook.json --stack stacks/film.json --title "My take" --dry-run</code></li>
+    <li>Upload: the same command without <code>--dry-run</code>. Up to 3 per day.</li>
+  </ol>
+  <p class="muted">Only the filter's numbers and drawings are uploaded: never your photos or your camera.</p>
+</section>
+{% endblock %}

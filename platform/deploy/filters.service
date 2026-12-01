@@ -1,0 +1,22 @@
+[Unit]
+Description=Filter of the Day (FastAPI)
+After=network.target
+
+[Service]
+User=filters
+Group=filters
+WorkingDirectory=/opt/cs180-filters/platform
+EnvironmentFile=/etc/filters.env
+ExecStart=/opt/cs180-filters/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8100 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=3
+# Renders run as a child process; keep the whole service modest on a 458 MB droplet.
+MemoryHigh=380M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/filters
+
+[Install]
+WantedBy=multi-user.target

@@ -38,3 +38,7 @@ filters/looks/*_masks.jpg
 
 # Sample photos: python3 get_sample_photos.py
 data/
+
+# Filter of the Day: local dev data and venv
+platform/data/
+platform/.venv/

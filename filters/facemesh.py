@@ -34,9 +34,18 @@ RING_SCALES = (1.6, 2.2)    # fixed anchor rings, relative to the face oval
 GRID_STEP = 4               # warp map is computed every GRID_STEP px, then upsampled
 
 
+class _Edge(tuple):
+    start = property(lambda e: e[0])
+    end = property(lambda e: e[1])
+
+
+# MediaPipe's mesh connection sets, saved to mesh_topology.json so everything except FaceTracker
+# works without mediapipe installed (the server renders filters without it).
+_TOPOLOGY = json.loads((Path(__file__).parent / 'mesh_topology.json').read_text())
+
+
 def _connections(name):
-    from mediapipe.tasks.python.vision import FaceLandmarksConnections as C
-    return getattr(C, name)
+    return [_Edge(e) for e in _TOPOLOGY[name]]
 
 
 def _group(name):

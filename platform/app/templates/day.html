@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "macros.html" import grid %}
+{% block title %}{{ text }} · {{ day }}{% endblock %}
+{% block main %}
+<section class="prompt">
+  <p class="day">{{ day }}</p>
+  <h1>{{ text }}</h1>
+  <p class="sub">{% if open %}Voting closes {{ closes }} (Pacific).{% else %}Final results.{% endif %}</p>
+  {% if open and (ranked|length + placing|length) >= 2 %}<p class="actions"><a class="button" href="/vote/{{ day }}">Vote</a></p>{% endif %}
+</section>
+{% if not open and ranked %}<p class="winner">Filter of the Day: <a href="/f/{{ ranked[0].id }}">{{ ranked[0].title }}</a> by {{ ranked[0].maker }}</p>{% endif %}
+{% if ranked %}{{ grid(ranked) }}{% endif %}
+{% if placing %}<h2>Still being placed</h2>{{ grid(placing, ranked=False) }}{% endif %}
+{% if not ranked and not placing %}<p class="muted">No filters yet.</p>{% endif %}
+{% endblock %}

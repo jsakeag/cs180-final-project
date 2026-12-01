@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Archive · Filter of the Day{% endblock %}
+{% block main %}
+<h1>Archive</h1>
+<ol class="archive">
+{% for d in days %}
+  <li>
+    {% if d.winner %}<a href="/day/{{ d.day }}"><img src="{{ d.winner.thumb }}" alt=""></a>{% endif %}
+    <div><a href="/day/{{ d.day }}"><strong>{{ d.text }}</strong></a><br>
+    <span class="muted">{{ d.day }} · {{ d.count }} filter{{ '' if d.count == 1 else 's' }}
+    {% if d.open %}· voting open{% elif d.winner %}· winner: {{ d.winner.title }} by {{ d.winner.maker }}{% endif %}</span></div>
+  </li>
+{% else %}
+  <li class="muted">Nothing yet.</li>
+{% endfor %}
+</ol>
+{% endblock %}

@@ -1,0 +1,10 @@
+# web app
+fastapi
+uvicorn
+jinja2
+python-multipart
+# rendering (runs in a subprocess; same libraries as filters/, minus mediapipe and the GUI)
+numpy
+scipy
+opencv-python-headless
+Pillow

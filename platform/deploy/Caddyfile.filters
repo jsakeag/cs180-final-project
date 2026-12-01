@@ -1,0 +1,20 @@
+# Filter of the Day (added by platform/deploy/remote.sh; the mock-beli block above is separate)
+filters.142-93-20-186.sslip.io {
+	encode zstd gzip
+	request_body {
+		max_size 3MB
+	}
+	handle_path /media/* {
+		root * /var/lib/filters/subs
+		header Cache-Control "public, max-age=3600"
+		file_server
+	}
+	handle_path /photos/* {
+		root * /opt/cs180-filters/filters/testphotos
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8100
+	}
+}

@@ -1,0 +1,188 @@
+"""Web app tests (temporary data dir, fixed clock). Run from platform/:  .venv/bin/pytest tests"""
+import datetime as dt
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(ROOT / 'platform'))
+sys.path.insert(0, str(ROOT / 'filters'))
+
+TODAY = dt.date(2026, 12, 3)
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv('FILTERS_DATA', str(tmp_path))
+    monkeypatch.setenv('FILTERS_SECRET', 'test-secret')
+    for m in [m for m in sys.modules if m == 'app' or m.startswith('app.')]:
+        del sys.modules[m]
+    from app import config as C
+    from app import main as M
+    monkeypatch.setattr(C, 'today', lambda: TODAY)
+    from fastapi.testclient import TestClient
+    with TestClient(M.app) as client, C.closing() as db:
+        db.execute("INSERT INTO prompts VALUES (?, 'Golden hour'), (?, 'Rainy day'), ('2026-11-01', 'Old one')",
+                   (TODAY.isoformat(), (TODAY - dt.timedelta(days=1)).isoformat()))
+        db.execute("INSERT INTO invites VALUES ('CS180', 5, '')")
+        yield client, C, M
+
+
+def join(client, name, code='CS180'):
+    r = client.post('/join', data={'code': code, 'name': name})
+    assert r.status_code == 200
+    import re
+    m = re.search(r'<pre class="token">([^<]+)</pre>', r.text)
+    return m.group(1) if m else None
+
+
+def bundle_json(title='Test', **parts):
+    import bundle as B
+    filters = ROOT / 'filters'
+    parts = parts or {'look': filters / 'looks' / 'golden.json'}
+    return json.dumps(B.make(title, **parts))
+
+
+def upload(client, token, text):
+    return client.post('/api/submissions', content=text, headers={'Authorization': f'Bearer {token}'})
+
+
+def test_pages(env):
+    client, C, M = env
+    for path in ['/', '/archive', '/join', f'/day/{TODAY}', f'/vote/{TODAY}']:
+        assert client.get(path).status_code == 200, path
+    assert client.get('/day/2026-11-01').status_code == 200
+    assert client.get('/vote/2026-11-01', follow_redirects=False).status_code == 303   # closed -> results
+    assert client.get('/day/1999-01-01').status_code == 404
+
+
+def test_join(env):
+    client, C, M = env
+    assert join(client, 'Ada') is not None
+    assert join(client, 'ada') is None                      # name taken (case-insensitive)
+    assert join(client, 'Bob', code='nope') is None
+    with C.closing() as db:
+        assert db.execute("SELECT uses_left FROM invites").fetchone()[0] == 4
+        assert 'token' not in db.execute('SELECT * FROM makers').fetchone().keys()
+
+
+def test_upload_and_render(env):
+    client, C, M = env
+    token = join(client, 'Ada')
+    assert upload(client, 'wrong', bundle_json()).status_code == 401
+    r = upload(client, token, bundle_json('Golden', look=ROOT / 'filters/looks/golden.json',
+                                          stack=ROOT / 'filters/stacks/cat.json'))
+    assert r.status_code == 200, r.text
+    sid = r.json()['id']
+    for p in C.PHOTO_NAMES:
+        assert (C.SUBS / str(sid) / f'{p}.jpg').exists()
+    saved = json.loads((C.SUBS / str(sid) / 'bundle.json').read_text())
+    assert 'source' not in saved['look'] and saved['stack']['layers'][0]['path'].startswith('asset:')
+    page = client.get(f'/f/{sid}')
+    assert page.status_code == 200 and 'Golden' in page.text
+    with C.closing() as db:
+        s = db.execute('SELECT * FROM submissions WHERE id = ?', (sid,)).fetchone()
+        assert s['uses_face'] == 1 and s['placed'] == 1 and s['parts'] == 'look,stack'
+
+
+def test_upload_rejects_bad_bundles(env):
+    client, C, M = env
+    token = join(client, 'Ada')
+    good = json.loads(bundle_json())
+    bad = dict(good, look=dict(good['look'], controls={'strength': 7}))
+    r = upload(client, token, json.dumps(bad))
+    assert r.status_code == 422 and 'strength' in r.json()['detail']
+    assert upload(client, token, '{not json').status_code == 422
+    assert upload(client, token, 'x' * 2_100_000).status_code == 413
+    sneaky = dict(good, look=None, stack={'layers': [{'type': 'image', 'path': '/etc/passwd'}]})
+    r = upload(client, token, json.dumps(sneaky))
+    assert r.status_code == 422 and 'asset' in r.json()['detail']
+
+
+def test_upload_limits(env, monkeypatch):
+    client, C, M = env
+    token = join(client, 'Ada')
+    monkeypatch.setattr(C, 'PER_MAKER_PER_DAY', 1)
+    assert upload(client, token, bundle_json('One')).status_code == 200
+    assert upload(client, token, bundle_json('Two')).status_code == 429
+    monkeypatch.setattr(C, 'today', lambda: dt.date(2027, 1, 1))     # a day without a prompt
+    assert upload(client, token, bundle_json('Three')).status_code == 409
+
+
+def seed(C, n, day=TODAY.isoformat(), maker_voter=None):
+    """n ready submissions without rendering (voting tests)."""
+    with C.closing() as db:
+        import secrets
+        db.execute("INSERT INTO makers (name, token_hash, invite, voter, created) VALUES (?, ?, 'x', ?, 'now')",
+                   ('Seed ' + secrets.token_hex(3), secrets.token_hex(8), maker_voter))
+        mid = db.execute('SELECT max(id) FROM makers').fetchone()[0]
+        for i in range(n):
+            db.execute("INSERT INTO submissions (maker, day, title, parts, uses_face, placed, created) "
+                       "VALUES (?, ?, ?, 'look', 0, ?, 'now')", (mid, day, f'S{i}', int(i == 0)))
+        return [r[0] for r in db.execute('SELECT id FROM submissions WHERE maker = ? ORDER BY id', (mid,))]
+
+
+def test_voting_flow(env):
+    client, C, M = env
+    ids = seed(C, 4)
+    client.get(f'/vote/{TODAY}')                              # sets the voter cookie
+    seen = set()
+    while True:
+        m = client.get('/api/matchup', params={'day': TODAY.isoformat()}).json()
+        if m['done']:
+            break
+        pair = frozenset((m['a']['id'], m['b']['id']))
+        assert pair not in seen
+        seen.add(pair)
+        r = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': m['a']['id'], 'b': m['b']['id'],
+                                           'winner': min(pair), 'photo': m['photo']})
+        assert r.status_code == 200, r.text
+    assert len(seen) == 6                                     # every pair once
+    again = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
+                                           'photo': 'parrots'})
+    assert again.status_code == 409
+    with C.closing() as db:
+        rows = {r['id']: r for r in db.execute('SELECT * FROM submissions')}
+        assert all(r['placed'] for r in rows.values())
+        assert rows[ids[0]]['rating'] == max(r['rating'] for r in rows.values())   # lowest id always won
+
+
+def test_no_voting_on_own_or_closed(env):
+    client, C, M = env
+    client.get('/')                                           # cookie
+    voter = M.voter_id(type('R', (), {'cookies': client.cookies})())
+    mine = seed(C, 2, maker_voter=voter)
+    others = seed(C, 1)
+    m = client.get('/api/matchup', params={'day': TODAY.isoformat()}).json()
+    assert m['done']                                          # only one filter that isn't mine
+    r = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': mine[0], 'b': others[0], 'winner': mine[0],
+                                       'photo': 'parrots'})
+    assert r.status_code == 403
+    old = seed(C, 2, day='2026-11-01')
+    r = client.post('/api/vote', json={'day': '2026-11-01', 'a': old[0], 'b': old[1], 'winner': old[0],
+                                       'photo': 'parrots'})
+    assert r.status_code == 409
+
+
+def test_joining_links_the_browser(env):
+    client, C, M = env
+    client.cookies.clear()
+    join(client, 'Ada')                                       # straight to /join, no earlier visit
+    voter = M.voter_id(type('R', (), {'cookies': client.cookies})())
+    with C.closing() as db:
+        assert voter and db.execute('SELECT voter FROM makers').fetchone()[0] == voter
+
+
+def test_votes_need_a_cookie(env):
+    client, C, M = env
+    ids = seed(C, 2)
+    client.cookies.clear()
+    r = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
+                                       'photo': 'parrots'})
+    assert r.status_code == 403
+    client.cookies.set('voter', 'forged.000')
+    assert client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
+                                          'photo': 'parrots'}).status_code == 403

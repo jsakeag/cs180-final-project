@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ s.title }} · Filter of the Day{% endblock %}
+{% block main %}
+<section class="prompt compact">
+  <p class="day"><a href="/day/{{ day }}">{{ day }} · {{ text }}</a></p>
+  <h1>{{ s.title }}</h1>
+  <p class="sub">by {{ s.maker }} · {{ s.parts|join(' + ') }} ·
+    {% if rank %}#{{ rank }} of {{ of }} · rating {{ s.rating }} · {{ s.wins }}–{{ s.games - s.wins }}{% else %}being placed{% endif %}</p>
+  <p class="actions"><a class="button ghost" href="/media/{{ s.id }}/bundle.json" download="{{ s.title }}.json">Download filter</a></p>
+  <p class="muted">Hold a photo to see the original.</p>
+</section>
+<div class="photos">
+{% for p in photos %}
+  <figure class="compare"><img src="{{ p.img }}" data-original="{{ p.original }}" alt="{{ s.title }} on {{ p.name }}"></figure>
+{% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/compare.js"></script>{% endblock %}

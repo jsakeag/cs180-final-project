@@ -268,6 +268,14 @@ def src_image(img, layer, cache):
     """A texture image (light leak, paper, dust...) scaled to cover the frame. PNG alpha is kept."""
     h, w = img.shape[:2]
     key = ('image', h, w)
+    if key not in cache and 'rgba' in layer:          # an image already loaded (bundle.py)
+        src = np.asarray(layer['rgba'], 'float32')
+        sh, sw = src.shape[:2]
+        s = max(w / sw, h / sh)                          # cover the frame, centred
+        big = _resize(src, max(w, round(sw * s)), max(h, round(sh * s)))
+        y0, x0 = (big.shape[0] - h) // 2, (big.shape[1] - w) // 2
+        crop = big[y0:y0 + h, x0:x0 + w]
+        cache[key] = (crop[..., :3], crop[..., 3])
     if key not in cache:
         from PIL import Image, ImageOps
         path = Path(layer['path'])

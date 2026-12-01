@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Vote · {{ text }}{% endblock %}
+{% block main %}
+<section class="prompt compact">
+  <p class="day">{{ day }} · voting closes {{ closes }}</p>
+  <h1>{{ text }}</h1>
+  <p class="sub">Which filter fits the prompt better? Tap one, or use ← → (↓ to skip). Hold <kbd>O</kbd> or the
+    Original button to see the photo unfiltered.</p>
+</section>
+<section id="arena" data-day="{{ day }}">
+  <div class="pair">
+    <button class="pick" id="pick-a" aria-label="Pick left"><img alt=""><span class="name"></span></button>
+    <button class="pick" id="pick-b" aria-label="Pick right"><img alt=""><span class="name"></span></button>
+  </div>
+  <p class="actions center">
+    <button class="button ghost" id="skip">Skip</button>
+    <button class="button ghost" id="orig">Original</button>
+  </p>
+  <p class="center muted" id="status"></p>
+</section>
+<section id="done" hidden class="prompt compact">
+  <h2>You've voted on every pair for now.</h2>
+  <p>New filters come in all day. <a href="/day/{{ day }}">See the standings</a>.</p>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/vote.js"></script>{% endblock %}
