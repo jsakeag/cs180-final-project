@@ -142,9 +142,35 @@ Photoshop-style layers over the photo or frame, ported from the sister project m
 | `gradient` | linear gradient through `colors` | `colors`, `angle` 90 (top to bottom) | overlay / soft light |
 | `image` | a texture file scaled to cover (PNG alpha kept) | `path` (relative to `filters/`) | screen / multiply |
 
-Every layer also takes `blend` (default `normal`), `opacity` (1) and `visible` (true). Colours are `"#rrggbb"`,
+Every layer also takes `blend` (default `normal`), `opacity` (1), `visible` (true) and an optional `mask`. Colours are `"#rrggbb"`,
 0–255 or 0–1 triples. Blend modes, in Photoshop's order: `normal`, `multiply`, `screen`, `overlay`, `soft_light`,
 `hard_light`, `color_dodge`, `color_burn`, `darken`, `lighten`, `difference` (names like `"Soft Light"` work too).
+
+### Face masks (`facemask.py`)
+
+A layer with a `mask` only applies to part of the face, and the mask follows the face:
+
+```json
+{"type": "solid", "blend": "overlay", "opacity": 0.6, "color": "#c2185b", "mask": {"face": "lips", "feather": 0.02}}
+{"type": "blur", "blend": "normal", "mask": {"face": "background", "grow": 0.5, "feather": 0.35}}
+```
+
+| Mask option | Default | Meaning |
+|---|---|---|
+| `face` | | region name or list (unioned): `face`, `skin` (face minus eyes, brows, lips), `lips`, `mouth` (the opening), `eyes`, `left_eye`, `right_eye`, `irises`, `brows`, `nose`, `background` (not the face) |
+| `feather` | .04 | soft edge (Gaussian sigma) |
+| `grow` | 0 | grow (> 0) or shrink (< 0) the region |
+| `invert` | false | everything except the region |
+
+`"mask": "lips"` is short for `{"face": "lips"}`. Sizes are in face units (1 = distance between the eyes), so a mask
+fits the same near or far. Regions are outlines from the MediaPipe mesh (the connection sets chained into polygons;
+irises are circles, the nose is a convex hull) filled with antialiasing, then grown with a distance transform and
+feathered. In the camera app the masks use the lens-moved landmarks, so lipstick stays on the lips of the `smile`
+lens and coloured irises grow with `big_eyes`. Without a face, masked layers are skipped, except inverted ones
+(such as `background`), which then cover the whole frame. `layers.py` detects the face in photos itself.
+
+A masked layer is blended only inside its mask's bounding box, and layers with the same mask share it, so `glam`
+costs about the same as `film` (~35 ms at 720p); `portrait` (background blur) is ~50 ms.
 
 How it works:
 

@@ -57,7 +57,9 @@ python3 tune.py looks/golden.json photo.jpg                           # sliders,
 ## Make your own effect stack
 
 An effect stack is a list of layers (glow, blur, mono, grain, vignette, solid colour, gradient, texture image), each
-with a Photoshop blend mode and an opacity, in a small JSON file. Copy one from `filters/stacks/` and edit it:
+with a Photoshop blend mode and an opacity, in a small JSON file. A layer can be masked to part of the face (lips,
+eyes, irises, skin, background, ...) and the mask follows the face, e.g. lipstick or a blurred background. Copy a
+stack from `filters/stacks/` and edit it:
 
 ```bash
 python3 layers.py stacks/film.json photo.jpg       # -> out/photo_film.jpg
@@ -65,5 +67,5 @@ python3 -m pytest tests                             # blend modes checked agains
 ```
 
 Starter filters are in `filters/looks/`, starter lenses in `filters/lenses/` and starter effect stacks
-(`dreamy`, `film`, `noir`, `sunset`) in `filters/stacks/`.
+(`dreamy`, `film`, `noir`, `sunset`, and face-masked `glam` and `portrait`) in `filters/stacks/`.
 How it all works, and every option: [`filters/DETAILS.md`](filters/DETAILS.md).

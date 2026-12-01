@@ -306,6 +306,12 @@ def check_stack(stack):
         layer['blend'] = mode_key(layer.get('blend', 'normal'))
         layer.setdefault('opacity', 1.)
         layer.setdefault('visible', True)
+        if layer.get('mask') is not None:
+            import facemask                         # needs mediapipe: only imported for masked stacks
+            try:
+                layer['mask'] = facemask.parse(layer['mask'])
+            except ValueError as e:
+                raise ValueError(f'layer {i}: {e}') from None
     return stack
 
 
@@ -360,15 +366,27 @@ class Stack:
     def name(self):
         return self.stack['name']
 
-    def __call__(self, rgb):
-        """Float RGB (H, W, 3) in [0, 1] -> float RGB with every visible layer composited on top."""
+    @property
+    def needs_face(self):
+        return any(layer.get('mask') is not None for layer in self.stack['layers'])
+
+    def __call__(self, rgb, face=None):
+        """Float RGB (H, W, 3) in [0, 1] -> float RGB with every visible layer composited on top.
+
+        face: (478, 2) face mesh landmark pixels in this image, for layers with a face mask. Without
+        a face, masked layers are skipped (inverted ones, such as background, cover the whole image).
+        """
         base = np.clip(np.asarray(rgb, dtype='float32'), 0, 1)
         if self.opacity <= 0:
             return base
         out = base                                  # stays opaque, so straight RGB throughout
+        masks = {}                                  # face masks made this call, shared by layers
         for layer, cache in zip(self.stack['layers'], self.caches):
             opacity = float(np.clip(layer['opacity'], 0, 1)) * self.opacity
             if not layer['visible'] or opacity <= 0:
+                continue
+            if layer.get('mask') is not None:
+                out = self._masked(out, layer, cache, opacity, face, masks)
                 continue
             colour, alpha = SOURCES[layer['type']](out, layer, cache)     # each source returns [0, 1]
             if np.ndim(colour) == 1 and alpha is None:                      # one colour: a curve per channel
@@ -378,12 +396,36 @@ class Stack:
             out = blend_opaque(layer['blend'], out, colour, cover)          # stays in [0, 1]: no clip needed
         return np.clip(out, 0, 1, out=out) if out is not base else out
 
-    def bgr(self, bgr):
+    @staticmethod
+    def _masked(out, layer, cache, opacity, face, masks):
+        """Blend a face-masked layer, only inside the mask's bounding box. Writes into out."""
+        import facemask
+        if face is None:
+            if not layer['mask']['invert']:
+                return out
+            m, box = None, (slice(None), slice(None))
+        else:
+            key = json.dumps(layer['mask'], sort_keys=True)
+            if key not in masks:
+                masks[key] = facemask.face_mask(out.shape, face, layer['mask'])
+            m, box = masks[key]
+            if m.size == 0:
+                return out
+        colour, alpha = SOURCES[layer['type']](out, layer, cache)
+        if np.ndim(colour) == 3:
+            colour = colour[box]
+        cover = np.float32(opacity) if m is None else m * np.float32(opacity)
+        if alpha is not None:
+            cover = cover * alpha[box]
+        out[box] = blend_opaque(layer['blend'], out[box], colour, cover)
+        return out
+
+    def bgr(self, bgr, face=None):
         """uint8 BGR frame (OpenCV) -> uint8 BGR frame."""
         if cv2 is None:
-            rgb = self(bgr[..., ::-1].astype('float32') / 255)
+            rgb = self(bgr[..., ::-1].astype('float32') / 255, face)
             return np.ascontiguousarray(np.uint8(rgb[..., ::-1] * 255 + .5))
-        rgb = self(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype('float32') * np.float32(1 / 255))
+        rgb = self(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype('float32') * np.float32(1 / 255), face)
         rgb *= 255
         rgb += .5
         return cv2.cvtColor(rgb.astype(np.uint8), cv2.COLOR_RGB2BGR)
@@ -399,9 +441,19 @@ def main():
     ap.add_argument('-o', '--outdir', default=str(HERE / 'out'))
     args = ap.parse_args()
     stack = Stack(load_stack(args.stack), args.opacity)
+    tracker = None
+    if stack.needs_face:
+        import facemesh as fm
+        tracker = fm.FaceTracker(video=False)
     for p in args.photos:
         dst = Path(args.outdir) / f'{Path(p).stem}_{stack.name}.jpg'
-        pf.save_image(stack(pf.load_image(p, args.max_edge)), dst)
+        img = pf.load_image(p, args.max_edge)
+        face = None
+        if tracker is not None:
+            face = tracker(np.ascontiguousarray(np.uint8(img[..., ::-1] * 255 + .5)))
+            if face is None:
+                print(f'{p}: no face found, face-masked layers skipped')
+        pf.save_image(stack(img, face), dst)
         print(f'{p} -> {dst}')
 
 

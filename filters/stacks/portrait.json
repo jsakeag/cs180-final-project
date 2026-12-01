@@ -1,0 +1,44 @@
+{
+  "format": "layerstack-1",
+  "name": "portrait",
+  "layers": [
+    {
+      "type": "blur",
+      "blend": "normal",
+      "opacity": 1.0,
+      "radius": 0.012,
+      "mask": {
+        "face": "background",
+        "grow": 0.5,
+        "feather": 0.35
+      }
+    },
+    {
+      "type": "mono",
+      "blend": "normal",
+      "opacity": 0.7,
+      "mask": {
+        "face": "background",
+        "grow": 0.5,
+        "feather": 0.35
+      }
+    },
+    {
+      "type": "solid",
+      "blend": "soft_light",
+      "opacity": 0.3,
+      "color": "#ffb980",
+      "mask": {
+        "face": "face",
+        "feather": 0.2
+      }
+    },
+    {
+      "type": "vignette",
+      "blend": "multiply",
+      "opacity": 0.7,
+      "amount": 0.6,
+      "radius": 0.45
+    }
+  ]
+}

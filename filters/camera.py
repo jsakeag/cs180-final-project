@@ -16,7 +16,9 @@ refitted to what the camera sees every --refit seconds and applied after the
 lens. Snapshots re-render the colour with the full pipeline.
 
 Effects: layer stacks from stacks/ (glow, grain, vignette, gradients...,
-each with a blend mode and opacity; see layers.py), applied last.
+each with a blend mode and opacity; see layers.py), applied last. A layer
+can be masked to a face region (lips, eyes, skin, background...) and follows
+the face.
 
 Keys work in the video window or the terminal; h shows / hides them on screen.
 """
@@ -95,7 +97,7 @@ class App:
         self.mesh, self.frozen, self.view = True, False, 0
         self.controls = ui.Controls(CONTROLS)
         self.brush = .15                    # falloff radius, face units (eye distance = 1)
-        self.frame = self.pts = None
+        self.frame = self.pts = self.dst = None
         self.drag = None                    # (vertex, last mouse position)
         self.hover = None
         self.undo = []
@@ -189,7 +191,8 @@ class App:
         if self.colour_on and self.grader.table is not None:
             out = lg.apply_table(warped, self.grader.table)
         if self.stack is not None:
-            out = self.stack.bgr(out)
+            out = self.stack.bgr(out, dst)              # face masks follow the lens-moved landmarks
+        self.dst = dst
         return warped, out, dst
 
     def compose(self, frame, out, dst, fps):
@@ -245,7 +248,7 @@ class App:
         stem = outdir / f"cam_{self.lens['name']}_{look}{fx}_{time.strftime('%Y%m%d-%H%M%S')}"
         rgb = lg.grade_full(warped, self.grader) if self.colour_on else lg.to_rgb(warped)   # full colour pipeline
         if self.stack is not None:
-            rgb = self.stack(rgb)
+            rgb = self.stack(rgb, self.dst)
         pf.save_image(rgb, f'{stem}.jpg')
         cv2.imwrite(f'{stem}_before.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
         self.say(f'saved {stem}.jpg')
