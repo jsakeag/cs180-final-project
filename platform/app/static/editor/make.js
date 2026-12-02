@@ -475,6 +475,7 @@ function load(stack) {
   rebuild();
 }
 function saveDraft() {
+  if (trying) return;                     // trying someone's filter never overwrites your own draft
   try {
     localStorage.setItem(DRAFT, JSON.stringify({title: state.title, layers: state.layers.map(clean(true)),
                                                 lens: state.lens ? lensJSON(state.lens) : null}));
@@ -497,16 +498,49 @@ Promise.all([loadRegions(), loadMesh(), loadPaint()]).then(() => fetch('/api/sta
     if (s && (!state.layers.length || confirm('Replace your layers with this starter?'))) load(s);
     sel.value = '';
   };
-  const draft = JSON.parse(localStorage.getItem(DRAFT) || 'null');
-  state.lens = draft?.lens ? lensFrom(draft.lens) : newLens('none');
-  if (draft && draft.layers) { state.title = draft.title || ''; $('#title').value = state.title; load(draft); }
-  else load(starters.find(s => s.name === 'film') || {layers: []});
+  const tryId = new URLSearchParams(location.search).get('try');
+  if (!(tryId && await loadSubmitted(tryId))) {
+    const draft = JSON.parse(localStorage.getItem(DRAFT) || 'null');
+    state.lens = draft?.lens ? lensFrom(draft.lens) : newLens('none');
+    if (draft && draft.layers) { state.title = draft.title || ''; $('#title').value = state.title; load(draft); }
+    else load(starters.find(s => s.name === 'film') || {layers: []});
+  }
   updateLensUI();
   // The webcam is the default view; the test photos are the fallback (and what the site renders on).
   await startCamera();                     // if it fails, the status line offers "Use a photo"
 });
 $('#title').oninput = e => { state.title = e.target.value; saveDraft(); };
 $('#clear').onclick = () => { if (confirm('Remove all layers?')) { state.layers = []; rebuild(); } };
+
+// ---- "Try it": someone's submitted filter, without touching your draft -----------------------
+let trying = null;
+async function loadSubmitted(id) {
+  const r = await fetch(`/api/filters/${encodeURIComponent(id)}/bundle`);
+  if (!r.ok) { status.textContent = "That filter isn't available."; return false; }
+  const {maker, bundle: b} = await r.json();
+  trying = {id, title: b.title, maker};
+  const layers = (b.stack?.layers || []).map(L => {
+    const o = {...L};
+    if (o.path?.startsWith('asset:')) { o._b64 = b.assets[o.path.slice(6)]; delete o.path; }
+    return o;
+  });
+  load({layers});
+  state.lens = b.lens ? lensFrom(b.lens) : newLens('none');
+  state.title = b.title; $('#title').value = b.title;
+  $('#try-title').textContent = `“${b.title}” by ${maker}`;
+  $('#try-look').hidden = !b.look;
+  $('#try-banner').hidden = false;
+  document.body.classList.add('trying');
+  return true;
+}
+$('#try-copy').onclick = () => {
+  trying = null;
+  state.title = `${state.title} (remix)`.slice(0, 60); $('#title').value = state.title;
+  $('#try-banner').hidden = true;
+  document.body.classList.remove('trying');
+  history.replaceState(null, '', '/make');
+  saveDraft();
+};
 
 // ---- submit -------------------------------------------------------------------------------
 function bundle() {

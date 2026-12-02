@@ -6,6 +6,12 @@
   <h1>{{ prompt or 'Make a filter' }}</h1>
 
 </section>
+<div id="try-banner" class="try-banner" hidden>
+  <div><strong>Trying <span id="try-title"></span></strong> on your face. Your own filter is safe.
+    <span id="try-look" class="muted" hidden>(Its colour look isn't in the web editor yet, so the preview leaves it out.)</span></div>
+  <div class="actions"><a class="button ghost" href="/make">Back to my filter</a>
+    <button class="button" id="try-copy">Edit a copy</button></div>
+</div>
 <div class="editor">
   <div class="stage">
     <div class="viewport">

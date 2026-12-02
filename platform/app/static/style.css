@@ -127,3 +127,8 @@ code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-si
 .strip-label { margin: .6rem 0 .3rem; }
 .credits td { padding: .2rem .8rem .2rem 0; vertical-align: top; }
 .credits img { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; }
+.try-banner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem;
+  border: 1.5px solid var(--accent); border-radius: var(--radius); padding: .75rem 1rem; margin-bottom: 1rem; background: var(--card); }
+.try-banner[hidden] { display: none; }
+body.trying #submit, body.trying #name-row { display: none; }
+.card .try { font-size: .8rem; color: var(--accent); text-decoration: none; font-weight: 600; }

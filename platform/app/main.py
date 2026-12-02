@@ -517,6 +517,18 @@ async def upload(request: Request):
     return resp
 
 
+@app.get('/api/filters/{sid}/bundle')
+def filter_bundle(sid: int):
+    """A submitted filter's bundle, for "Try it" in the editor (hidden filters are not served)."""
+    with db() as con:
+        r = con.execute("SELECT s.id, m.name FROM submissions s JOIN makers m ON m.id = s.maker "
+                        "WHERE s.id = ? AND s.status = 'ready'", (sid,)).fetchone()
+    f = C.SUBS / str(sid) / 'bundle.json'
+    if r is None or not f.exists():
+        raise HTTPException(404, 'no such filter')
+    return {'maker': r['name'], 'bundle': json.loads(f.read_text())}
+
+
 @app.get('/healthz')
 def healthz():
     with db() as con:

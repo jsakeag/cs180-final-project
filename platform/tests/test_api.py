@@ -362,3 +362,16 @@ def test_no_daily_filter_limit_by_default(env):
     join(client, 'Ada')
     for i in range(5):                                   # more than the old limits of 3 per name
         assert client.post('/api/submissions', content=bundle_json(f'F{i}')).status_code == 200
+
+
+def test_try_it(env):
+    client, C, M = env
+    join(client, 'Ada')
+    sid = client.post('/api/submissions', content=bundle_json('Tryable', stack=ROOT / 'filters/stacks/cat.json')).json()['id']
+    r = client.get(f'/api/filters/{sid}/bundle')
+    assert r.status_code == 200 and r.json()['maker'] == 'Ada' and r.json()['bundle']['title'] == 'Tryable'
+    assert f'/make?try={sid}' in client.get(f'/f/{sid}').text and f'/make?try={sid}' in client.get(f'/day/{TODAY}').text
+    with C.closing() as db:
+        db.execute("UPDATE submissions SET status = 'hidden' WHERE id = ?", (sid,))
+    assert client.get(f'/api/filters/{sid}/bundle').status_code == 404       # hidden filters can't be tried
+    assert client.get('/api/filters/999/bundle').status_code == 404

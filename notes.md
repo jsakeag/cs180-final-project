@@ -16,4 +16,5 @@ Show a filter on its maker's own face, next to the test-photo previews. Matchups
   **Don't promise deletion on the site until this exists.** Be honest that anything public can be screenshotted.
 
 # Try it feature
-- option to try filters on the submitted list
+- ~~option to try filters on the submitted list~~ **Done:** "Try it" on filter pages and every card; loads the filter
+  into the editor on your face without touching your draft; "Edit a copy" makes it your draft (a remix).
