@@ -23,6 +23,7 @@ export const DEFAULTS = {
 };
 
 import {drawMask, normalize} from './facemask.js';
+import {applyLens, warpTriangles, isIdentity} from './lens.js';
 
 const INT_UNIFORMS = new Set(['kind', 'mode', 'gn', 'maskMode']);
 const MASK_EDGE = 640;          // masks are drawn at up to this size, then feathered on the GPU
@@ -30,6 +31,18 @@ const MASK_EDGE = 640;          // masks are drawn at up to this size, then feat
 const VS = `#version 300 es
 in vec2 p; out vec2 uv;
 void main() { uv = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }`;
+
+// Lens warp: triangles drawn at their moved (dst) positions, textured from where they were (src).
+// Pixel coordinates are cv2's (pixel centres on integers), y down.
+const WARP_VS = `#version 300 es
+in vec2 dst; in vec2 src; out vec2 uv; uniform vec2 size;
+void main() {
+  uv = vec2((src.x + .5) / size.x, 1. - (src.y + .5) / size.y);
+  gl_Position = vec4((dst.x + .5) / size.x * 2. - 1., 1. - (dst.y + .5) / size.y * 2., 0., 1.);
+}`;
+const WARP_FS = `#version 300 es
+precision highp float; in vec2 uv; out vec4 o; uniform sampler2D t;
+void main() { o = vec4(texture(t, uv).rgb, 1.); }`;
 
 const COPY = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform sampler2D t;
@@ -164,7 +177,15 @@ export class StackRenderer {
     this.float = !!gl.getExtension('EXT_color_buffer_float');
     gl.getExtension('OES_texture_float_linear');
     this.progs = {copy: this.program(COPY), down: this.program(DOWN), blur: this.program(BLUR),
-                  blend: this.program(BLEND)};
+                  blend: this.program(BLEND), warp: this.program(WARP_FS, WARP_VS, ['dst', 'src'])};
+    this.warpVao = gl.createVertexArray();
+    this.warpBufs = [gl.createBuffer(), gl.createBuffer()];
+    gl.bindVertexArray(this.warpVao);
+    this.warpBufs.forEach((b, i) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, 2, gl.FLOAT, false, 0, 0);
+    });
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -177,7 +198,7 @@ export class StackRenderer {
     this.photo = null;
   }
 
-  program(fs) {
+  program(fs, vs = VS, attribs = ['p']) {
     const gl = this.gl;
     const sh = (type, src) => {
       const s = gl.createShader(type);
@@ -186,9 +207,9 @@ export class StackRenderer {
       return s;
     };
     const p = gl.createProgram();
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, VS));
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
     gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
-    gl.bindAttribLocation(p, 0, 'p');
+    attribs.forEach((a, i) => gl.bindAttribLocation(p, i, a));
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const u = {};
@@ -319,13 +340,37 @@ export class StackRenderer {
   }
 
   // layers: [{type, blend, opacity, visible, ...params}]; draws the result on the canvas.
-  // face: the photo's 478 face landmarks in pixels (or null), for face-masked layers.
-  render(layers, {before = false, seed = 1, face = null} = {}) {
-    if (!this.photo) return;
+  warp(out, tex, w, h, tris) {
+    const gl = this.gl;
+    gl.useProgram(this.progs.warp.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(this.progs.warp.u.t, 0);
+    gl.uniform2fv(this.progs.warp.u.size, [w, h]);
+    gl.bindVertexArray(this.warpVao);
+    [tris.dst, tris.src].forEach((data, i) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.warpBufs[i]);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    });
+    gl.drawArrays(gl.TRIANGLES, 0, tris.dst.length / 2);
+  }
+
+  // face: the photo's 478 face landmarks in pixels (or null). lens: applied first (needs a face); masks
+  // then follow the moved landmarks. Returns the landmarks after the lens (or null).
+  render(layers, {before = false, seed = 1, face = null, lens = null} = {}) {
+    if (!this.photo) return null;
     const {w, h, tex} = this.photo;
     const size = [w, h];
     let cur = this.target(w, h, 'A'), other = this.target(w, h, 'B');
     this.pass(this.progs.copy, cur, {}, {t: tex});
+    if (face && !before && !isIdentity(lens)) {
+      const moved = applyLens(face, lens);
+      const tris = warpTriangles(face, moved);
+      if (tris) this.warp(cur, tex, w, h, tris);
+      face = moved;
+    }
     if (!before) for (const L of layers) {
       if (L.visible === false || !(L.opacity > 0)) continue;
       const P = {...DEFAULTS[L.type], ...L};
@@ -372,5 +417,6 @@ export class StackRenderer {
       [cur, other] = [other, cur];
     }
     this.pass(this.progs.copy, null, {}, {t: cur.tex});
+    return face;
   }
 }

@@ -231,6 +231,8 @@ def test_face_regions_export_matches_python():
     import tools_export_faces as T
     saved = json.loads((ROOT / 'platform/app/static/editor/face_regions.json').read_text())
     assert saved == json.loads(json.dumps(T.regions()))
+    mesh = json.loads((ROOT / 'platform/app/static/editor/mesh.json').read_text())
+    assert mesh == json.loads(json.dumps(T.mesh()))
     import numpy as np
     for name in ('portrait_a', 'portrait_b'):
         pts = json.loads((ROOT / f'filters/testphotos/{name}_face.json').read_text())

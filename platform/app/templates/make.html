@@ -9,16 +9,33 @@
 </section>
 <div class="editor">
   <div class="stage">
-    <canvas id="preview"></canvas>
+    <div class="viewport">
+      <canvas id="preview"></canvas>
+      <canvas id="overlay"></canvas>
+    </div>
     <div class="photo-pick">
-      {% for p in photos %}<button data-photo="{{ p }}" data-face="{{ 1 if p in portraits else 0 }}"><img src="/photos/{{ p }}.jpg" alt="{{ p }}"></button>{% endfor %}
       <button class="button ghost" id="webcam">Webcam</button>
+      <span class="muted small">or the site's test photos:</span>
+      {% for p in photos %}<button data-photo="{{ p }}" data-face="{{ 1 if p in portraits else 0 }}"><img src="/photos/{{ p }}.jpg" alt="{{ p }}"></button>{% endfor %}
       <span id="facestatus"></span>
       <button class="button ghost" id="hold">Hold: original</button>
     </div>
+    <p class="muted small">Submitted filters are shown on the test photos, so check yours there before you submit.</p>
   </div>
   <aside class="panel">
     <label class="ctl wide"><span>Title</span><input id="title" maxlength="60" placeholder="Name your filter"></label>
+    <section class="lens-panel">
+      <label class="ctl wide2"><span>Face lens</span><select id="lens-preset"></select></label>
+      <div class="row">
+        <button class="button ghost small-btn" id="edit-mesh">Edit the mesh</button>
+        <button class="button ghost small-btn" id="freeze" hidden>Freeze frame</button>
+      </div>
+      <div id="mesh-tools" hidden>
+        <p class="muted small">Drag the points on the face; nearby points follow. The lens follows the face as it moves.</p>
+        <label class="ctl"><span>Brush</span><input type="range" id="brush" min="0.03" max="1" step="0.01" value="0.15"><output id="brush-out">0.15</output></label>
+        <div class="row"><button class="icon wide-icon" id="lens-undo">Undo</button><button class="icon wide-icon" id="lens-reset">Reset drags</button></div>
+      </div>
+    </section>
     <div class="row">
       <select id="add"><option value="">+ Add layer…</option>
         <option value="glow">Glow</option><option value="blur">Blur</option><option value="mono">Black &amp; white</option>

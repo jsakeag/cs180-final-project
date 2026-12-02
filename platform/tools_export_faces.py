@@ -4,6 +4,8 @@
 
 - platform/app/static/editor/face_regions.json: facemask.py's region outlines (landmark indices), irises, which
   outlines each region adds and cuts, the eye groups (for face scale) and the default feather.
+- platform/app/static/editor/mesh.json: facemesh.py's lens presets, landmark groups, key points, anchor rings
+  and the mesh edges (for the drag overlay).
 - filters/testphotos/<photo>_face.json: the test portraits' landmarks (from the .npy files).
 tests/test_api.py checks that the exported regions still match facemask.py.
 """
@@ -29,9 +31,19 @@ def regions():
             'default_feather': M.DEFAULT_FEATHER}
 
 
+def mesh():
+    return {'presets': fm.PRESETS, 'groups': {k: v.tolist() for k, v in fm.GROUPS.items()},
+            'chin': fm.CHIN, 'forehead': fm.FOREHEAD, 'nose_tip': fm.NOSE_TIP, 'mouth_corners': fm.MOUTH_CORNERS,
+            'ring_scales': list(fm.RING_SCALES), 'tesselation': fm.TESSELATION.tolist(),
+            'contours': fm.CONTOURS.tolist()}
+
+
 if __name__ == '__main__':
     out = ROOT / 'platform' / 'app' / 'static' / 'editor' / 'face_regions.json'
     out.write_text(json.dumps(regions(), separators=(',', ':')))
+    print(out)
+    out = out.with_name('mesh.json')
+    out.write_text(json.dumps(mesh(), separators=(',', ':')))
     print(out)
     for npy in sorted((ROOT / 'filters' / 'testphotos').glob('*_face.npy')):
         pts = np.load(npy)

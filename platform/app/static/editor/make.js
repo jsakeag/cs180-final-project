@@ -3,6 +3,7 @@
 import {StackRenderer, MODES, DEFAULTS} from './render.js';
 import {loadRegions} from './facemask.js';
 import {Camera} from './camera.js';
+import {loadMesh, mesh, newLens, drag as lensDrag, faceScale, lensJSON, lensFrom, isIdentity} from './lens.js';
 
 const MODE_NAMES = {normal: 'Normal', multiply: 'Multiply', screen: 'Screen', overlay: 'Overlay',
   soft_light: 'Soft Light', hard_light: 'Hard Light', color_dodge: 'Color Dodge', color_burn: 'Color Burn',
@@ -27,32 +28,41 @@ const DRAFT = 'fotd-draft-v1';
 
 const $ = s => document.querySelector(s);
 const canvas = $('#preview');
+const overlay = $('#overlay');
 const status = $('#status');
 let renderer;
 try { renderer = new StackRenderer(canvas); }
 catch (e) { status.textContent = `This browser can't run the editor: ${e.message}`; throw e; }
 
-const state = {title: '', layers: []};
-let photo = 'portrait_a', before = false, queued = false;
-let face = null;                 // landmarks of what's shown (test portrait or webcam), or null
+const state = {title: '', layers: [], lens: null};
+let photo = null, before = false, queued = false;
+let face = null;                 // landmarks of what's shown (webcam or test portrait), or null
+let shown = null;                // the same after the lens (what's on screen)
 const faces = {};                // test photo -> landmarks (precomputed on the server side)
-let camera = null, frame = 0;    // webcam: when on, a render loop runs instead of draw()
+let camera = null, frame = 0, frozen = false;   // webcam: a render loop runs instead of draw()
+let editing = false, brush = .15, dragging = null, hover = null, mouse = null;
+const lensUndo = [];
+const PICK_PX = 18;              // screen pixels: how close a press must be to a mesh point
 
+function frameOnce() {
+  shown = renderer.render(state.layers, {before, face, lens: state.lens, seed: camera ? frame : 1});
+  drawOverlay();
+}
 function draw() {
   if (queued || camera) return;
   queued = true;
-  requestAnimationFrame(() => { queued = false; renderer.render(state.layers, {before, face}); });
+  requestAnimationFrame(() => { queued = false; frameOnce(); });
 }
-
 function live() {
   if (!camera || !camera.video) return;
-  renderer.setPhoto(camera.video);
-  face = camera.face();
-  renderer.render(state.layers, {before, face, seed: ++frame});
+  if (!frozen) { renderer.setPhoto(camera.video); face = camera.face(); frame++; }
+  frameOnce();
   $('#facestatus').textContent = face ? '' : 'No face found';
   requestAnimationFrame(live);
 }
 function changed() { saveDraft(); draw(); }
+// Read-only hook for the browser tests (tests/e2e_editor.py): where the face mesh is on screen.
+window.__editor = {shown: () => shown, lens: () => state.lens && lensJSON(state.lens)};
 
 function newLayer(type) {
   const t = TYPES[type];
@@ -61,7 +71,7 @@ function newLayer(type) {
   return L;
 }
 
-// ---- photos -------------------------------------------------------------------------------
+// ---- sources: webcam (default) or the site's test photos ----------------------------------
 async function loadPhoto(name) {
   stopCamera();
   photo = name;
@@ -82,29 +92,140 @@ async function startCamera() {
   try {
     const c = new Camera();
     await c.start();
-    camera = c;
+    camera = c; frozen = false; photo = null;
     document.querySelectorAll('.photo-pick button[data-photo]').forEach(b => b.classList.remove('on'));
-    camBtn.classList.add('on'); camBtn.textContent = 'Stop camera';
-    canvas.classList.add('mirror');
+    camBtn.classList.add('on');
+    canvas.classList.add('mirror'); overlay.classList.add('mirror');
     status.textContent = '';
+    updateLensUI();
     live();
+    return true;
   } catch (e) {
-    status.textContent = e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in the browser to use the webcam.'
-      : `Couldn't start the camera: ${e.message}`;
+    status.textContent = e.name === 'NotAllowedError'
+      ? 'Camera access is blocked, so here are the test photos. Allow the camera in your browser to use it.'
+      : `No camera (${e.message}), so here are the test photos.`;
+    return false;
   } finally { camBtn.disabled = false; }
 }
 function stopCamera() {
   if (!camera) return;
-  camera.stop(); camera = null;
-  camBtn.classList.remove('on'); camBtn.textContent = 'Webcam';
-  canvas.classList.remove('mirror');
+  camera.stop(); camera = null; frozen = false;
+  camBtn.classList.remove('on');
+  canvas.classList.remove('mirror'); overlay.classList.remove('mirror');
   $('#facestatus').textContent = '';
+  updateLensUI();
 }
-camBtn.onclick = () => (camera ? loadPhoto(photo) : startCamera());
+camBtn.onclick = () => (camera ? null : startCamera());
 document.querySelectorAll('.photo-pick button[data-photo]').forEach(b => b.onclick = () => loadPhoto(b.dataset.photo));
 const hold = $('#hold');
 hold.addEventListener('pointerdown', () => { before = true; draw(); });
 ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => hold.addEventListener(e, () => { before = false; draw(); }));
+
+// ---- face lens: presets + dragging the mesh -----------------------------------------------
+const PRESET_LABELS = {none: 'None', big_eyes: 'Big eyes', slim: 'Slim', smile: 'Smile', tiny_mouth: 'Tiny mouth',
+  alien: 'Alien', long_face: 'Long face'};
+const presetSel = $('#lens-preset');
+presetSel.onchange = () => {
+  lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
+  const keep = state.lens.offsets;
+  state.lens = newLens(presetSel.value);
+  state.lens.offsets = keep;                       // your own drags stay; the preset's moves change
+  changed(); updateLensUI();
+};
+$('#edit-mesh').onclick = () => { editing = !editing; hover = null; updateLensUI(); draw(); };
+$('#freeze').onclick = () => { frozen = !frozen; updateLensUI(); };
+$('#lens-undo').onclick = () => {
+  const u = lensUndo.pop();
+  if (u) { Object.assign(state.lens, u); changed(); }
+  updateLensUI();
+};
+$('#lens-reset').onclick = () => {
+  lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
+  state.lens.offsets = new Float32Array(state.lens.offsets.length);
+  changed(); updateLensUI();
+};
+$('#brush').oninput = e => { brush = parseFloat(e.target.value); $('#brush-out').value = brush.toFixed(2); drawOverlay(); };
+
+function updateLensUI() {
+  if (!state.lens) return;
+  presetSel.value = state.lens.name in PRESET_LABELS ? state.lens.name : 'none';
+  $('#edit-mesh').classList.toggle('on', editing);
+  $('#edit-mesh').textContent = editing ? 'Done editing' : 'Edit the mesh';
+  $('#mesh-tools').hidden = !editing;
+  $('#freeze').hidden = !camera;
+  $('#freeze').textContent = frozen ? 'Unfreeze' : 'Freeze frame';
+  $('#lens-undo').disabled = !lensUndo.length;
+  canvas.classList.toggle('editing', editing);
+}
+
+// Screen position -> image pixel (the preview is letterboxed by object-fit and mirrored for the webcam)
+function toImage(e) {
+  const r = canvas.getBoundingClientRect(), w = canvas.width, h = canvas.height;
+  const s = Math.min(r.width / w, r.height / h);
+  let x = (e.clientX - r.left - (r.width - w * s) / 2) / s;
+  const y = (e.clientY - r.top - (r.height - h * s) / 2) / s;
+  if (camera) x = w - x;
+  return {x: x - .5, y: y - .5, s};
+}
+function nearest(p) {
+  if (!shown) return null;
+  let best = null, bd = PICK_PX / p.s;
+  shown.forEach(([x, y], i) => { const d = Math.hypot(x - p.x, y - p.y); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+canvas.addEventListener('pointerdown', e => {
+  if (!editing || !face) return;
+  const p = toImage(e), i = nearest(p);
+  if (i === null) return;
+  lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
+  if (lensUndo.length > 50) lensUndo.shift();
+  dragging = {i, last: p};
+  canvas.setPointerCapture(e.pointerId);
+  updateLensUI();
+});
+canvas.addEventListener('pointermove', e => {
+  if (!editing) return;
+  const p = toImage(e);
+  mouse = p;
+  if (dragging && face) {
+    lensDrag(state.lens, face, dragging.i, [p.x - dragging.last.x, p.y - dragging.last.y], brush);
+    dragging.last = p;
+    draw();
+  } else { hover = nearest(p); if (!camera) drawOverlay(); }
+});
+const endDrag = () => { if (dragging) { dragging = null; saveDraft(); } };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointerleave', () => { hover = null; if (!camera) drawOverlay(); });
+
+function drawOverlay() {
+  const w = canvas.width, h = canvas.height;
+  if (overlay.width !== w || overlay.height !== h) { overlay.width = w; overlay.height = h; }
+  const ctx = overlay.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  if (!editing || !shown || before) return;
+  const s = Math.max(w, h) / 900;                   // line widths that read at any size
+  const at = i => [shown[i][0] + .5, shown[i][1] + .5];
+  ctx.lineWidth = s;
+  ctx.strokeStyle = 'rgba(255,255,255,.28)';
+  ctx.beginPath();
+  for (const [a, b] of mesh().tesselation) { ctx.moveTo(...at(a)); ctx.lineTo(...at(b)); }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,170,90,.8)';
+  ctx.beginPath();
+  for (const [a, b] of mesh().contours) { ctx.moveTo(...at(a)); ctx.lineTo(...at(b)); }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.75)';
+  for (let i = 0; i < shown.length; i++) { const [x, y] = at(i); ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
+  const i = dragging ? dragging.i : hover;
+  if (i !== null && i !== undefined) {
+    const [x, y] = at(i);
+    ctx.strokeStyle = ctx.fillStyle = '#ff8a3d';
+    ctx.lineWidth = 2 * s;
+    ctx.beginPath(); ctx.arc(x, y, 5 * s, 0, 2 * Math.PI); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, Math.max(brush * faceScale(shown), 6 * s), 0, 2 * Math.PI); ctx.stroke();
+  }
+}
 
 // ---- layer list ---------------------------------------------------------------------------
 function el(tag, attrs = {}, ...kids) {
@@ -244,7 +365,10 @@ function load(stack) {
   rebuild();
 }
 function saveDraft() {
-  try { localStorage.setItem(DRAFT, JSON.stringify({title: state.title, layers: state.layers.map(clean(true))})); }
+  try {
+    localStorage.setItem(DRAFT, JSON.stringify({title: state.title, layers: state.layers.map(clean(true)),
+                                                lens: state.lens ? lensJSON(state.lens) : null}));
+  }
   catch { /* storage full (big textures): the draft just isn't kept */ }
 }
 function clean(keepImage) {
@@ -254,7 +378,8 @@ function clean(keepImage) {
     return o;
   };
 }
-loadRegions().then(() => fetch('/api/starters')).then(r => r.json()).then(starters => {
+Promise.all([loadRegions(), loadMesh()]).then(() => fetch('/api/starters')).then(r => r.json()).then(async starters => {
+  presetSel.replaceChildren(...Object.entries(PRESET_LABELS).map(([k, v]) => el('option', {value: k}, v)));
   const sel = $('#starter');
   for (const s of starters) sel.append(el('option', {value: s.name}, s.name));
   sel.onchange = () => {
@@ -263,8 +388,12 @@ loadRegions().then(() => fetch('/api/starters')).then(r => r.json()).then(starte
     sel.value = '';
   };
   const draft = JSON.parse(localStorage.getItem(DRAFT) || 'null');
+  state.lens = draft?.lens ? lensFrom(draft.lens) : newLens('none');
   if (draft && draft.layers) { state.title = draft.title || ''; $('#title').value = state.title; load(draft); }
   else load(starters.find(s => s.name === 'film') || {layers: []});
+  updateLensUI();
+  // The webcam is the default view; the test photos are the fallback (and what the site renders on).
+  if (!(await startCamera())) loadPhoto('portrait_a');
 });
 $('#title').oninput = e => { state.title = e.target.value; saveDraft(); };
 $('#clear').onclick = () => { if (confirm('Remove all layers?')) { state.layers = []; rebuild(); } };
@@ -280,15 +409,16 @@ function bundle() {
     layers.push(o);
   });
   const title = state.title.trim();
-  return {format: 'filter-bundle-1', title, look: null, lens: null,
-          stack: {format: 'layerstack-1', name: title.slice(0, 60) || 'stack', layers}, assets};
+  return {format: 'filter-bundle-1', title, look: null,
+          lens: isIdentity(state.lens) ? null : lensJSON(state.lens),
+          stack: layers.length ? {format: 'layerstack-1', name: title.slice(0, 60) || 'stack', layers} : null, assets};
 }
 
 const submit = $('#submit');
 if (submit) submit.onclick = async () => {
   const b = bundle();
   if (!b.title) { status.textContent = 'Give your filter a title.'; $('#title').focus(); return; }
-  if (!b.stack.layers.length) { status.textContent = 'Add at least one layer.'; return; }
+  if (!b.stack && !b.lens) { status.textContent = 'Add a layer or a face lens first.'; return; }
   submit.disabled = true;
   status.textContent = 'Rendering on the server… (a few seconds)';
   try {
@@ -305,4 +435,3 @@ if (submit) submit.onclick = async () => {
   }
 };
 
-loadRegions().then(() => loadPhoto(photo));

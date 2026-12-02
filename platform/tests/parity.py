@@ -40,10 +40,15 @@ def main(server):
         name, photo = key.split('/')
         got = np.asarray(Image.open(io.BytesIO(base64.b64decode(url.split(',')[1]))).convert('RGB'), 'float32')
         img = np.asarray(Image.open(ROOT / 'filters' / 'testphotos' / f'{photo}.jpg').convert('RGB'), 'float32') / 255
-        stack = {'layers': [dict(l) for l in starters[name]['layers'] if l['type'] != 'grain']}
         face_file = ROOT / 'filters' / 'testphotos' / f'{photo}_face.npy'
         face = np.load(face_file) if face_file.exists() else None
-        want = L.Stack(stack)(img, face) * 255
+        if name.startswith('lens:'):
+            import facemesh as fm
+            lens = fm.new_lens(name[5:], fm.PRESETS[name[5:]])
+            want = np.clip(fm.warp(np.ascontiguousarray(img), face, fm.apply_lens(face, lens)), 0, 1) * 255
+        else:
+            stack = {'layers': [dict(l) for l in starters[name]['layers'] if l['type'] != 'grain']}
+            want = L.Stack(stack)(img, face) * 255
         d = np.abs(got - want)
         mean, p99 = float(d.mean()), float(np.percentile(d, 99))
         worst = max(worst, mean)
