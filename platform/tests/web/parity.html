@@ -6,10 +6,18 @@
 import {StackRenderer} from '/static/editor/render.js';
 import {loadRegions} from '/static/editor/facemask.js';
 import {loadMesh, newLens, PRESET_NAMES} from '/static/editor/lens.js';
+import {loadPaint} from '/static/editor/paint.js';
 await loadRegions();
 await loadMesh();
+await loadPaint();
 const photos = ['portrait_a', 'portrait_b', 'parrots', 'lighthouse'];
 const starters = await (await fetch('/api/starters')).json();
+for (const s of starters) for (const L of s.layers) if (L.type === 'paint') {     // paint textures -> canvases
+  const img = new Image();
+  await new Promise(ok => { img.onload = ok; img.src = 'data:image/png;base64,' + L._b64; });
+  L._canvas = document.createElement('canvas'); L._canvas.width = img.width; L._canvas.height = img.height;
+  L._canvas.getContext('2d').drawImage(img, 0, 0); L._version = 1;
+}
 const r = new StackRenderer(document.getElementById('c'));
 const out = {};
 for (const p of photos) {

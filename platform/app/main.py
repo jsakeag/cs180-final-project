@@ -6,6 +6,7 @@ Pages are server-rendered (Jinja); the vote page uses a little JS against
 /api/matchup and /api/vote. Uploads come from filters/submit.py with a Bearer
 token. See PLAN.md.
 """
+import base64
 import hashlib
 import hmac
 import json
@@ -298,16 +299,28 @@ def make(request: Request):
 
 @app.get('/api/starters')
 def starters():
-    """Starter effect stacks for the editor (layers it can edit: no paint or texture files yet)."""
+    """Starter effect stacks for the editor. Face paint textures are embedded (`_b64`); stacks with texture
+    files (image layers) aren't offered."""
     out = []
     for p in sorted((C.CODE / 'stacks').glob('*.json')):
         try:
             st = json.loads(p.read_text())
         except ValueError:
             continue
-        layers = [L for L in st.get('layers', []) if L.get('type') not in ('paint', 'image')]
-        if layers and len(layers) == len(st.get('layers', [])):
-            out.append({'name': st.get('name', p.stem), 'layers': layers})
+        layers = []
+        for L in st.get('layers', []):
+            if L.get('type') == 'image':
+                break
+            if L.get('type') == 'paint':
+                png = C.CODE / L.get('path', '')
+                if not png.is_file() or C.CODE.resolve() not in png.resolve().parents:
+                    break
+                L = {k: v for k, v in L.items() if k != 'path'}
+                L['_b64'] = base64.b64encode(png.read_bytes()).decode()
+            layers.append(L)
+        else:
+            if layers:
+                out.append({'name': st.get('name', p.stem), 'layers': layers})
     return out
 
 

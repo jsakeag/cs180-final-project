@@ -4,6 +4,7 @@ import {StackRenderer, MODES, DEFAULTS} from './render.js';
 import {loadRegions} from './facemask.js';
 import {Camera, detectFace} from './camera.js';
 import {loadMesh, mesh, newLens, drag as lensDrag, faceScale, lensJSON, lensFrom, isIdentity} from './lens.js';
+import {loadPaint, paintInfo, frameToUV, stroke} from './paint.js';
 
 const MODE_NAMES = {normal: 'Normal', multiply: 'Multiply', screen: 'Screen', overlay: 'Overlay',
   soft_light: 'Soft Light', hard_light: 'Hard Light', color_dodge: 'Color Dodge', color_burn: 'Color Burn',
@@ -19,6 +20,7 @@ const TYPES = {
   solid: {label: 'Colour wash', blend: 'soft_light', opacity: .4, params: []},
   gradient: {label: 'Gradient', blend: 'overlay', opacity: .5, params: [['angle', 'Angle', -180, 180, 1]]},
   image: {label: 'Texture image', blend: 'screen', params: []},
+  paint: {label: 'Face paint', blend: 'normal', params: []},
 };
 const MAX_LAYERS = 12;
 const MASK_REGIONS = {face: 'Whole face', skin: 'Skin', lips: 'Lips', mouth: 'Mouth (opening)', eyes: 'Eyes',
@@ -131,7 +133,7 @@ presetSel.onchange = () => {
   state.lens.offsets = keep;                       // your own drags stay; the preset's moves change
   changed(); updateLensUI();
 };
-$('#edit-mesh').onclick = () => { editing = !editing; hover = null; updateLensUI(); draw(); };
+$('#edit-mesh').onclick = () => { editing = !editing; hover = null; if (editing) setPainting(null); updateLensUI(); draw(); };
 $('#freeze').onclick = () => { frozen = !frozen; updateLensUI(); };
 $('#lens-undo').onclick = () => {
   const u = lensUndo.pop();
@@ -172,7 +174,69 @@ function nearest(p) {
   shown.forEach(([x, y], i) => { const d = Math.hypot(x - p.x, y - p.y); if (d < bd) { bd = d; best = i; } });
   return best;
 }
+// ---- face paint: strokes go into the layer's flat-face texture (paint.js) -------------------
+let painting = null;            // the paint layer being painted on, or null
+let strokeUV = null;            // last texture point while the button is down
+const paintUndo = [];
+
+function paintCanvas(L) {
+  if (!L._canvas) {
+    const info = paintInfo();
+    L._canvas = document.createElement('canvas');
+    L._canvas.width = info.tex_w; L._canvas.height = info.tex_h;
+    L._ctx = L._canvas.getContext('2d', {willReadFrequently: true});
+    L._data = L._ctx.getImageData(0, 0, info.tex_w, info.tex_h);
+    L._version = (L._version || 0) + 1;
+    L._paint = L._paint || {color: '#d6336c', brush: .05, erase: false};
+  }
+  return L._canvas;
+}
+async function paintFromPNG(L, b64) {
+  paintCanvas(L);
+  const img = new Image();
+  img.src = 'data:image/png;base64,' + b64;
+  await img.decode();
+  L._ctx.clearRect(0, 0, L._canvas.width, L._canvas.height);
+  L._ctx.drawImage(img, 0, 0, L._canvas.width, L._canvas.height);
+  L._data = L._ctx.getImageData(0, 0, L._canvas.width, L._canvas.height);
+  L._b64 = b64; L._version++;
+  draw();
+}
+function paintAt(p) {
+  const L = painting, info = paintInfo();
+  const uv = shown && frameToUV(shown, mesh().groups.oval, [p.x, p.y]);
+  if (!uv) { strokeUV = null; return; }
+  const from = strokeUV || uv, r = L._paint.brush * info.px_per_unit;
+  const rgb = [1, 3, 5].map(i => parseInt(L._paint.color.slice(i, i + 2), 16) / 255);
+  stroke(L._data, from, uv, r, rgb, L._paint.erase);
+  const x0 = Math.max(0, Math.floor(Math.min(from[0], uv[0]) - r - 2)), y0 = Math.max(0, Math.floor(Math.min(from[1], uv[1]) - r - 2));
+  const x1 = Math.ceil(Math.max(from[0], uv[0]) + r + 2), y1 = Math.ceil(Math.max(from[1], uv[1]) + r + 2);
+  L._ctx.putImageData(L._data, 0, 0, x0, y0, x1 - x0, y1 - y0);
+  L._version++;
+  strokeUV = uv;
+  draw();
+}
+function setPainting(L) {
+  painting = L;
+  if (L) { editing = false; hover = null; updateLensUI(); }
+  canvas.classList.toggle('editing', !!L || editing);
+  document.querySelectorAll('.paint-toggle').forEach(b => {
+    const on = b.closest('.layer')?.dataset.index == state.layers.indexOf(L) && !!L;
+    b.classList.toggle('on', on); b.textContent = on ? 'Done painting' : 'Paint on the face';
+  });
+  drawOverlay();
+}
+
 canvas.addEventListener('pointerdown', e => {
+  if (painting && face) {
+    paintUndo.push({L: painting, data: new ImageData(new Uint8ClampedArray(painting._data.data), painting._data.width)});
+    if (paintUndo.length > 10) paintUndo.shift();
+    strokeUV = null;
+    dragging = 'paint';
+    canvas.setPointerCapture(e.pointerId);
+    paintAt(toImage(e));
+    return;
+  }
   if (!editing || !face) return;
   const p = toImage(e), i = nearest(p);
   if (i === null) return;
@@ -183,6 +247,11 @@ canvas.addEventListener('pointerdown', e => {
   updateLensUI();
 });
 canvas.addEventListener('pointermove', e => {
+  if (painting) {
+    mouse = toImage(e);
+    if (dragging === 'paint') paintAt(mouse); else if (!camera) drawOverlay();
+    return;
+  }
   if (!editing) return;
   const p = toImage(e);
   mouse = p;
@@ -192,7 +261,10 @@ canvas.addEventListener('pointermove', e => {
     draw();
   } else { hover = nearest(p); if (!camera) drawOverlay(); }
 });
-const endDrag = () => { if (dragging) { dragging = null; saveDraft(); } };
+const endDrag = () => {
+  if (dragging === 'paint') { painting._b64 = painting._canvas.toDataURL('image/png').split(',')[1]; painting._painted = true; }
+  if (dragging) { dragging = null; strokeUV = null; saveDraft(); }
+};
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('pointerleave', () => { hover = null; if (!camera) drawOverlay(); });
@@ -202,8 +274,14 @@ function drawOverlay() {
   if (overlay.width !== w || overlay.height !== h) { overlay.width = w; overlay.height = h; }
   const ctx = overlay.getContext('2d');
   ctx.clearRect(0, 0, w, h);
-  if (!editing || !shown || before) return;
   const s = Math.max(w, h) / 900;                   // line widths that read at any size
+  if (painting && mouse && shown && !before) {      // brush outline
+    ctx.lineWidth = 1.5 * s;
+    ctx.strokeStyle = painting._paint.erase ? '#fff' : painting._paint.color;
+    ctx.beginPath(); ctx.arc(mouse.x + .5, mouse.y + .5, Math.max(painting._paint.brush * faceScale(shown), 2), 0, 2 * Math.PI); ctx.stroke();
+    return;
+  }
+  if (!editing || !shown || before) return;
   const at = i => [shown[i][0] + .5, shown[i][1] + .5];
   ctx.lineWidth = s;
   ctx.strokeStyle = 'rgba(255,255,255,.28)';
@@ -282,12 +360,43 @@ function card(L, i) {
       onclick: () => { L.colors.pop(); rebuild(); }}, '−'));
     body.append(row);
   }
-  body.append(maskControls(L));
+  if (L.type !== 'paint') body.append(maskControls(L));
+  if (L.type === 'paint') body.append(paintControls(L));
   if (L.type === 'image')
     body.append(el('label', {className: 'ctl'}, el('span', {}, L._b64 ? 'Replace' : 'Image'),
       el('input', {type: 'file', accept: 'image/*', onchange: e => loadTexture(L, e.target.files[0])})));
-  return el('li', {className: 'layer'}, head, body);
+  return el('li', {className: 'layer', 'data-index': i}, head, body);
 }
+
+function paintControls(L) {
+  paintCanvas(L);
+  const P = L._paint;
+  const on = painting === L;
+  return el('div', {className: 'mask'},
+    el('button', {className: 'button ghost small-btn paint-toggle' + (on ? ' on' : ''),
+                  onclick: () => setPainting(painting === L ? null : L)}, on ? 'Done painting' : 'Paint on the face'),
+    el('label', {className: 'ctl colour'}, el('span', {}, 'Colour'),
+       el('input', {type: 'color', value: P.color, oninput: e => { P.color = e.target.value; P.erase = false; rebuildSoon(); }})),
+    slider(P, 'brush', 'Brush', .01, .3, .005),
+    el('label', {className: 'ctl'}, el('span', {}, 'Eraser'),
+       el('input', {type: 'checkbox', checked: P.erase, onchange: e => { P.erase = e.target.checked; drawOverlay(); }})),
+    el('div', {className: 'row'},
+       el('button', {className: 'icon wide-icon', onclick: () => {
+         const u = [...paintUndo].reverse().find(x => x.L === L);
+         if (!u) return;
+         paintUndo.splice(paintUndo.lastIndexOf(u), 1);
+         L._data = u.data; L._ctx.putImageData(u.data, 0, 0); L._version++;
+         L._b64 = L._canvas.toDataURL('image/png').split(',')[1]; changed();
+       }}, 'Undo'),
+       el('button', {className: 'icon wide-icon', onclick: () => {
+         if (!confirm('Clear this paint layer?')) return;
+         paintUndo.push({L, data: new ImageData(new Uint8ClampedArray(L._data.data), L._data.width)});
+         L._ctx.clearRect(0, 0, L._canvas.width, L._canvas.height);
+         L._data = L._ctx.getImageData(0, 0, L._canvas.width, L._canvas.height); L._version++;
+         L._b64 = undefined; L._painted = false; changed();
+       }}, 'Clear')));
+}
+function rebuildSoon() { drawOverlay(); }
 
 function maskControls(L) {
   const wrap = el('div', {className: 'mask'});
@@ -318,6 +427,7 @@ function move(i, d) {
 }
 
 function rebuild() {
+  if (painting && !state.layers.includes(painting)) setPainting(null);
   const list = $('#layers');
   list.replaceChildren(...state.layers.map((L, i) => card(L, i)).reverse());   // top layer first, as in Photoshop
   $('#empty').hidden = state.layers.length > 0;
@@ -358,7 +468,8 @@ function load(stack) {
       const m = typeof out.mask === 'string' ? {face: out.mask} : out.mask;
       out.mask = {face: [].concat(m.face), feather: m.feather ?? .04, grow: m.grow ?? 0, invert: !!m.invert};
     }
-    if (out._b64) { out._img = new Image(); out._img.onload = draw; out._img.src = 'data:image/png;base64,' + out._b64; }
+    if (out.type === 'paint') { delete out.mask; if (out._b64) paintFromPNG(out, out._b64); else paintCanvas(out); }
+    else if (out._b64) { out._img = new Image(); out._img.onload = draw; out._img.src = 'data:image/png;base64,' + out._b64; }
     return out;
   });
   rebuild();
@@ -377,7 +488,7 @@ function clean(keepImage) {
     return o;
   };
 }
-Promise.all([loadRegions(), loadMesh()]).then(() => fetch('/api/starters')).then(r => r.json()).then(async starters => {
+Promise.all([loadRegions(), loadMesh(), loadPaint()]).then(() => fetch('/api/starters')).then(r => r.json()).then(async starters => {
   presetSel.replaceChildren(...Object.entries(PRESET_LABELS).map(([k, v]) => el('option', {value: k}, v)));
   const sel = $('#starter');
   for (const s of starters) sel.append(el('option', {value: s.name}, s.name));
@@ -402,9 +513,10 @@ function bundle() {
   const assets = {};
   const layers = [];
   state.layers.forEach((L, i) => {
-    if (L.type === 'image' && !L._b64) return;            // no image chosen yet: leave it out
+    if ((L.type === 'image' || L.type === 'paint') && !L._b64) return;   // no image / nothing painted yet: leave it out
     const o = clean(false)(L);
     if (L.type === 'image') { const name = `texture_${i}.png`; assets[name] = L._b64; o.path = `asset:${name}`; }
+    if (L.type === 'paint') { const name = `paint_${i}.png`; assets[name] = L._b64; o.path = `asset:${name}`; }
     layers.push(o);
   });
   const title = state.title.trim();

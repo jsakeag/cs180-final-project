@@ -250,7 +250,8 @@ def test_web_editor_flow(env):
     assert page.status_code == 200 and 'Submit as Ada' in page.text
     starters = client.get('/api/starters').json()
     film = next(s for s in starters if s['name'] == 'film')
-    assert all(L['type'] not in ('paint', 'image') for s in starters for L in s['layers'])
+    assert all(L['type'] != 'image' and 'path' not in L for s in starters for L in s['layers'])
+    assert any(L['type'] == 'paint' and L['_b64'] for s in starters for L in s['layers'])     # cat
     assert any('mask' in L for s in starters for L in s['layers'])        # glam / portrait
     import base64, io
     from PIL import Image
@@ -287,6 +288,8 @@ def test_face_regions_export_matches_python():
     assert saved == json.loads(json.dumps(T.regions()))
     mesh = json.loads((ROOT / 'platform/app/static/editor/mesh.json').read_text())
     assert mesh == json.loads(json.dumps(T.mesh()))
+    paint = json.loads((ROOT / 'platform/app/static/editor/paint.json').read_text())
+    assert paint == json.loads(json.dumps(T.paint()))
     import numpy as np
     for name in ('portrait_a', 'portrait_b'):
         pts = json.loads((ROOT / f'filters/testphotos/{name}_face.json').read_text())

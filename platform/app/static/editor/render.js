@@ -20,10 +20,12 @@ export const DEFAULTS = {
   solid: {color: '#ff9900'},
   gradient: {angle: 90, colors: ['#ff7e5f', '#6a3093']},
   image: {},
+  paint: {},
 };
 
 import {drawMask, normalize} from './facemask.js';
-import {applyLens, warpTriangles, isIdentity} from './lens.js';
+import {applyLens, warpTriangles, isIdentity, mesh} from './lens.js';
+import {paintTriangles, paintInfo} from './paint.js';
 
 const INT_UNIFORMS = new Set(['kind', 'mode', 'gn', 'maskMode']);
 const MASK_EDGE = 640;          // masks are drawn at up to this size, then feathered on the GPU
@@ -43,6 +45,17 @@ void main() {
 const WARP_FS = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform sampler2D t;
 void main() { o = vec4(texture(t, uv).rgb, 1.); }`;
+
+// Face paint: the flat-face texture's triangles drawn at their places on the face (facepaint.render).
+const PAINT_VS = `#version 300 es
+in vec2 pos; in vec2 tuv; out vec2 uv; uniform vec2 size; uniform vec2 tex;
+void main() {
+  uv = vec2((tuv.x + .5) / tex.x, 1. - (tuv.y + .5) / tex.y);
+  gl_Position = vec4((pos.x + .5) / size.x * 2. - 1., 1. - (pos.y + .5) / size.y * 2., 0., 1.);
+}`;
+const PAINT_FS = `#version 300 es
+precision highp float; in vec2 uv; out vec4 o; uniform sampler2D t;
+void main() { o = texture(t, uv); }`;      // premultiplied, so soft edges don't darken when sampled
 
 const COPY = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform sampler2D t;
@@ -137,6 +150,10 @@ void main() {
   vec2 xy = (pix + .5 - size / 2.) / m;
   vec3 s; float alpha = 1.;
   if (kind == 0) s = clamp(texture(src, uv).rgb * intensity, 0., 1.);
+  else if (kind == 7) {                       // face paint (premultiplied)
+    vec4 t = texture(src, uv);
+    alpha = t.a; s = t.a > 1e-4 ? clamp(t.rgb / t.a, 0., 1.) : vec3(0.);
+  }
   else if (kind == 1) s = vec3(dot(b, vec3(.2126, .7152, .0722)));
   else if (kind == 2) s = color;
   else if (kind == 3) {
@@ -177,7 +194,8 @@ export class StackRenderer {
     this.float = !!gl.getExtension('EXT_color_buffer_float');
     gl.getExtension('OES_texture_float_linear');
     this.progs = {copy: this.program(COPY), down: this.program(DOWN), blur: this.program(BLUR),
-                  blend: this.program(BLEND), warp: this.program(WARP_FS, WARP_VS, ['dst', 'src'])};
+                  blend: this.program(BLEND), warp: this.program(WARP_FS, WARP_VS, ['dst', 'src']),
+                  paint: this.program(PAINT_FS, PAINT_VS, ['pos', 'tuv'])};
     this.warpVao = gl.createVertexArray();
     this.warpBufs = [gl.createBuffer(), gl.createBuffer()];
     gl.bindVertexArray(this.warpVao);
@@ -315,6 +333,53 @@ export class StackRenderer {
     return a;
   }
 
+  // A paint layer's texture (layer._canvas, re-uploaded when layer._version changes)
+  paintTexture(L) {
+    const gl = this.gl;
+    if (!L._canvas) return null;
+    if (!L._tex || L._texVersion !== L._version) {
+      if (!L._tex) L._tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, L._tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, L._canvas);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                            [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      L._texVersion = L._version;
+    }
+    return L._tex;
+  }
+
+  // Draw a paint layer onto the face into a transparent target -> its texture
+  paintPass(L, face, w, h) {
+    const gl = this.gl, tex = this.paintTexture(L), info = paintInfo();
+    if (!tex || !info) return null;
+    const out = this.target(w, h, 'paint');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const tris = paintTriangles(face, mesh().groups.oval);
+    if (!tris.pos.length) return out;
+    const prog = this.progs.paint;
+    gl.useProgram(prog.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(prog.u.t, 0);
+    gl.uniform2fv(prog.u.size, [w, h]);
+    gl.uniform2fv(prog.u.tex, [info.tex_w, info.tex_h]);
+    gl.bindVertexArray(this.warpVao);                     // same two-attribute layout as the warp
+    [tris.pos, tris.uv].forEach((data, i) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.warpBufs[i]);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    });
+    gl.drawArrays(gl.TRIANGLES, 0, tris.pos.length / 2);
+    return out;
+  }
+
   // A face-masked layer's coverage -> {tex, invert}, or null to skip the layer, or 'all' (no face, inverted).
   maskFor(spec, face, w, h) {
     if (!face) return normalize(spec).invert ? 'all' : null;
@@ -404,6 +469,11 @@ export class StackRenderer {
         const s = Math.max(1, P.size);
         Object.assign(u, {kind: 5, nAmount: P.amount, nSize: s, nMono: P.mono !== false,
                           nGrid: [Math.max(1, Math.round(w / s)), Math.max(1, Math.round(h / s))]});
+      } else if (L.type === 'paint') {
+        if (!face) continue;                               // paint needs a face (as layers.py)
+        const pt = this.paintPass(L, face, w, h);
+        if (!pt) continue;
+        u.kind = 7; t.src = pt.tex;
       } else if (L.type === 'image') {
         const it = this.imageTexture(L);
         if (!it) continue;

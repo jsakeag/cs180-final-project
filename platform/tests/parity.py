@@ -47,7 +47,11 @@ def main(server):
             lens = fm.new_lens(name[5:], fm.PRESETS[name[5:]])
             want = np.clip(fm.warp(np.ascontiguousarray(img), face, fm.apply_lens(face, lens)), 0, 1) * 255
         else:
+            import bundle as Bn
             stack = {'layers': [dict(l) for l in starters[name]['layers'] if l['type'] != 'grain']}
+            for l in stack['layers']:
+                if l['type'] == 'paint':
+                    l['texture'] = Bn._asset_rgba(l.pop('_b64'))
             want = L.Stack(stack)(img, face) * 255
         d = np.abs(got - want)
         mean, p99 = float(d.mean()), float(np.percentile(d, 99))

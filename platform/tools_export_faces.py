@@ -6,6 +6,8 @@
   outlines each region adds and cuts, the eye groups (for face scale) and the default feather.
 - platform/app/static/editor/mesh.json: facemesh.py's lens presets, landmark groups, key points, anchor rings
   and the mesh edges (for the drag overlay).
+- platform/app/static/editor/paint.json: facepaint.py's flat-face texture layout (mesh + ring points in texture
+  pixels), its fixed triangulation and the texture size.
 - filters/testphotos/<photo>_face.json: the test portraits' landmarks (from the .npy files).
 tests/test_api.py checks that the exported regions still match facemask.py.
 """
@@ -38,12 +40,22 @@ def mesh():
             'contours': fm.CONTOURS.tolist()}
 
 
+def paint():
+    import facepaint as fp
+    return {'uv_px': np.round(fp.UV_PX.astype(float), 4).tolist(), 'tris': fp.TRIS.tolist(),
+            'tex_w': int(fp.TEX_W), 'tex_h': int(fp.TEX_H), 'px_per_unit': fp.PX_PER_UNIT,
+            'ring_scales': list(fp.RING_SCALES), 'n_face': len(fp.UV)}
+
+
 if __name__ == '__main__':
     out = ROOT / 'platform' / 'app' / 'static' / 'editor' / 'face_regions.json'
     out.write_text(json.dumps(regions(), separators=(',', ':')))
     print(out)
     out = out.with_name('mesh.json')
     out.write_text(json.dumps(mesh(), separators=(',', ':')))
+    print(out)
+    out = out.with_name('paint.json')
+    out.write_text(json.dumps(paint(), separators=(',', ':')))
     print(out)
     for npy in sorted((ROOT / 'filters' / 'testphotos').glob('*_face.npy')):
         pts = np.load(npy)
