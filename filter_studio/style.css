@@ -7,9 +7,9 @@
   --text: #ececf0;
   --muted: #9a9ca6;
   --faint: #5c5e68;
-  --accent: #f0a640;
-  --accent-hi: #ffbb5e;
-  --ink: #1d1405;
+  --accent: #a78bfa;
+  --accent-hi: #c4b5fd;
+  --ink: #170f33;
   --radius: 10px;
   --sidebar: 340px;
   --thumb: 84px;
@@ -355,7 +355,7 @@ input[type=range].hue::-moz-range-thumb { border: 2px solid #fff; background: tr
   transition: border-color .12s, background .12s, color .12s;
 }
 .drop-zone strong { font-size: 22px; color: var(--text); }
-.drop-zone.over { border-color: var(--accent); background: rgba(240, 166, 64, .08); color: var(--accent); }
+.drop-zone.over { border-color: var(--accent); background: rgba(167, 139, 250, .08); color: var(--accent); }
 
 /* ------------------------------------------------------------- small screens */
 @media (max-width: 1180px) {

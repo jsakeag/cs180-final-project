@@ -430,7 +430,7 @@ def recipe_from_project_look(look):
 
 THEME = dict(bg="#121316", panel="#1a1b1f", card="#222329", line="#2f3038",
              text="#ececf0", muted="#9a9ca6", faint="#5c5e68",
-             accent="#f0a640", accent_hi="#ffbb5e", ink="#1d1405")
+             accent="#a78bfa", accent_hi="#c4b5fd", ink="#170f33")
 SIDEBAR_W = 350
 THUMB = 84
 PREVIEW_CAP = 1600
