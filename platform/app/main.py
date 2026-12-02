@@ -43,6 +43,8 @@ app.mount('/static', StaticFiles(directory=C.HERE / 'static'), name='static')
 C.SUBS.mkdir(parents=True, exist_ok=True)
 app.mount('/media', StaticFiles(directory=C.SUBS), name='media')
 app.mount('/photos', StaticFiles(directory=C.PHOTOS), name='photos')
+if os.environ.get('FILTERS_DEV') == '1':      # test pages (tests/parity.py); never in production
+    app.mount('/test', StaticFiles(directory=C.HERE.parent / 'tests' / 'web'), name='test')
 
 render_lock = threading.Lock()          # one render at a time (1 CPU, little RAM)
 join_attempts = defaultdict(deque)      # ip -> recent /join attempts
@@ -61,6 +63,19 @@ def token_hash(token):
 
 def _sign(v):
     return hmac.new(C.SECRET.encode(), v.encode(), hashlib.sha256).hexdigest()[:20]
+
+
+def maker_cookie(request):
+    """The signed-in maker's id from the 'maker' cookie, or None."""
+    raw = request.cookies.get('maker', '')
+    v, _, sig = raw.partition('.')
+    return int(v) if v.isdigit() and hmac.compare_digest(sig, _sign('maker:' + v)) else None
+
+
+def sign_in(response, maker_id):
+    v = str(maker_id)
+    response.set_cookie('maker', f'{v}.{_sign("maker:" + v)}', max_age=365 * 86400, httponly=True,
+                        samesite='lax', secure=C.SECURE)
 
 
 def voter_id(request):
@@ -217,15 +232,68 @@ def join(request: Request, code: str = Form(...), name: str = Form(...)):
         con.execute('UPDATE invites SET uses_left = uses_left - 1 WHERE code = ?', (code.strip(),))
         con.execute('INSERT INTO makers (name, token_hash, invite, voter, created) VALUES (?, ?, ?, ?, ?)',
                     (name, token_hash(token), code.strip(), request.state.voter, C.stamp()))
-    return page(request, 'join.html', token=token, name=name, error=None,
+        maker_id = con.execute('SELECT id FROM makers WHERE name = ?', (name,)).fetchone()[0]
+    resp = page(request, 'join.html', token=token, name=name, error=None,
                 server=str(request.base_url).rstrip('/'))
+    sign_in(resp, maker_id)
+    return resp
+
+
+def _throttled(request):
+    q = join_attempts[client_ip(request)]
+    while q and q[0] < time.time() - 3600:
+        q.popleft()
+    q.append(time.time())
+    return len(q) > 10
+
+
+@app.get('/login', response_class=HTMLResponse)
+def login_form(request: Request):
+    return page(request, 'login.html', error=None)
+
+
+@app.post('/login', response_class=HTMLResponse)
+def login(request: Request, token: str = Form(...)):
+    if _throttled(request):
+        return page(request, 'login.html', error='Too many tries; wait an hour.')
+    with db() as con:
+        r = con.execute('SELECT id FROM makers WHERE token_hash = ?', (token_hash(token.strip()),)).fetchone()
+    if r is None:
+        return page(request, 'login.html', error="That token doesn't match anyone.")
+    resp = RedirectResponse('/make', status_code=303)
+    sign_in(resp, r['id'])
+    return resp
+
+
+@app.get('/make', response_class=HTMLResponse)
+def make(request: Request):
+    with db() as con:
+        prompt = prompt_text(con, C.today().isoformat())
+        mid = maker_cookie(request)
+        me = con.execute('SELECT name FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
+    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, photos=C.PHOTO_NAMES)
+
+
+@app.get('/api/starters')
+def starters():
+    """Starter effect stacks for the editor (layers it can edit: no face masks or paint yet)."""
+    out = []
+    for p in sorted((C.CODE / 'stacks').glob('*.json')):
+        try:
+            st = json.loads(p.read_text())
+        except ValueError:
+            continue
+        layers = [L for L in st.get('layers', []) if 'mask' not in L and L.get('type') not in ('paint', 'image')]
+        if layers and len(layers) == len(st.get('layers', [])):
+            out.append({'name': st.get('name', p.stem), 'layers': layers})
+    return out
 
 
 # --------------------------------------------------------------------------
 # Voting API
 # --------------------------------------------------------------------------
-def _own(con, voter, subs):
-    makers = {r['id'] for r in con.execute('SELECT id FROM makers WHERE voter = ?', (voter,))}
+def _own(con, voter, subs, maker_id=None):
+    makers = {r['id'] for r in con.execute('SELECT id FROM makers WHERE voter = ?', (voter,))} | {maker_id}
     return {s['id'] for s in subs if s['maker'] in makers}
 
 
@@ -243,7 +311,7 @@ def matchup(request: Request, day: str):
         raise HTTPException(409, 'voting on that day is closed')
     with db() as con:
         subs = ready_subs(con, day)
-        pair = R.pick_matchup(subs, _seen(con, voter, day), _own(con, voter, subs))
+        pair = R.pick_matchup(subs, _seen(con, voter, day), _own(con, voter, subs, maker_cookie(request)))
         if pair is None:
             body = dict(done=True, count=len(subs))
         else:
@@ -280,7 +348,7 @@ async def vote(request: Request):
         by_id = {s['id']: s for s in subs}
         if a not in by_id or b not in by_id:
             raise HTTPException(400, 'those filters are not in this day')
-        if {a, b} & _own(con, voter, subs):
+        if {a, b} & _own(con, voter, subs, maker_cookie(request)):
             raise HTTPException(403, "you can't vote on your own filter")
         if frozenset((a, b)) in _seen(con, voter, day):
             raise HTTPException(409, 'already voted on this pair')
@@ -300,9 +368,14 @@ async def vote(request: Request):
 # Upload API (filters/submit.py)
 # --------------------------------------------------------------------------
 def maker_from(request, con):
+    """The uploading maker: a Bearer token (submit.py) or the signed-in cookie (the web editor)."""
     auth = request.headers.get('authorization', '')
     if not auth.lower().startswith('bearer '):
-        raise HTTPException(401, 'missing upload token (python3 submit.py --token ...)')
+        mid = maker_cookie(request)
+        r = con.execute('SELECT * FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
+        if r is None:
+            raise HTTPException(401, 'not signed in: join with an invite code first')
+        return r
     r = con.execute('SELECT * FROM makers WHERE token_hash = ?', (token_hash(auth[7:].strip()),)).fetchone()
     if r is None:
         raise HTTPException(401, 'unknown upload token')

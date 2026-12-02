@@ -167,3 +167,30 @@ M0 to M2 can be built and tested entirely on the Mac. Nothing touches the drople
 5. Timing: Pacific time; submit on day D, vote on D and D+1. Prompts are queued with the admin CLI.
 6. Scope: all three parts (look, lens, stack incl. paint), with simplicity preferred wherever there's a choice
    (SQLite, one service, no passwords, server-rendered pages).
+
+## 8. Web editor (filters made in the browser)
+
+Users never install anything: the whole filter editor runs in the browser (JavaScript + WebGL), and the
+droplet keeps the Python renderer as the authority.
+
+- **Flow:** the browser builds the filter and submits it as the same bundle JSON (`filter-bundle-1`) that
+  `submit.py` makes. The server validates it and renders the official previews with Python (`filters/bundle.py`).
+  The browser only renders the live preview while editing.
+- **Why the server renders:** previews uploaded from browsers can't be trusted (anyone could send any image), and
+  a JavaScript renderer on the server would need a headless browser (~300 MB+; the droplet has ~250 MB free).
+- **Two renderers, one format:** JS/WebGL for editing, Python for previews. A parity test (headless Chrome vs
+  Python on the starter filters) keeps them close.
+- **Sign-in:** joining with an invite code sets a signed `maker` cookie and opens the editor. The upload token is
+  still shown once, to sign in on another device (`/login`) or to use `submit.py`, which keeps working.
+- **Privacy is unchanged:** the webcam and any reference photo stay in the browser; only the filter's numbers and
+  drawings are uploaded.
+- **No build step:** plain ES modules and WebGL2 served by Caddy. All rendering is on the visitor's device.
+
+| Step | Adds | Done when |
+|---|---|---|
+| W1 | `/make`: effect-stack editor on the test photos (add / reorder / remove layers, blend modes, sliders, colours, texture upload), before/after, Submit | a filter made in the browser appears on the site with server previews |
+| W2 | webcam + face tracking (MediaPipe web), face masks on layers (test portraits and webcam) | masked layers follow a live face |
+| W3 | lens editing: presets + dragging the mesh (WebGL triangle warp) | lens filters submit and match the server |
+| W4 | face paint | paint follows the face; submits as a paint layer |
+| W5 | colour looks: reference photo -> statistics in the browser -> curves -> 3D LUT, plus sliders | looks submit and match the server |
+| W6 | parity test in CI-style script (headless Chrome vs Python) | mean difference under a set threshold per starter filter |

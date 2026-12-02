@@ -1,0 +1,54 @@
+"""Browser vs Python renderer parity: every starter stack on every test photo (grain off).
+
+    FILTERS_DEV=1 .venv/bin/uvicorn app.main:app --port 8811 &      # from platform/
+    .venv/bin/python tests/parity.py http://127.0.0.1:8811
+
+Renders in headless Chrome (tests/web/parity.html) and with filters/layers.py, and prints the mean and 99th
+percentile absolute difference (0-255 scale) per case. Exits 1 if any mean is over the threshold.
+"""
+import base64
+import io
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(ROOT / 'filters'))
+import layers as L  # noqa: E402
+
+CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+MEAN_MAX = 3.0
+
+
+def main(server):
+    dom = subprocess.run([CHROME, '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+                          '--virtual-time-budget=30000', '--dump-dom', f'{server}/test/parity.html'],
+                         capture_output=True, text=True, timeout=180).stdout
+    m = re.search(r'<pre id="out">(\{.*?\})</pre>', dom, re.S)
+    if not m:
+        raise SystemExit('browser render failed:\n' + dom[-2000:])
+    browser = json.loads(m.group(1).replace('&amp;', '&'))
+    starters = {s['name']: s for s in json.loads(subprocess.run(['curl', '-s', f'{server}/api/starters'],
+                                                                capture_output=True, text=True).stdout)}
+    worst = 0.
+    for key, url in sorted(browser.items()):
+        name, photo = key.split('/')
+        got = np.asarray(Image.open(io.BytesIO(base64.b64decode(url.split(',')[1]))).convert('RGB'), 'float32')
+        img = np.asarray(Image.open(ROOT / 'filters' / 'testphotos' / f'{photo}.jpg').convert('RGB'), 'float32') / 255
+        stack = {'layers': [dict(l) for l in starters[name]['layers'] if l['type'] != 'grain']}
+        want = L.Stack(stack)(img) * 255
+        d = np.abs(got - want)
+        mean, p99 = float(d.mean()), float(np.percentile(d, 99))
+        worst = max(worst, mean)
+        print(f'{key:24s} mean {mean:5.2f}  p99 {p99:6.2f}' + ('   <-- over' if mean > MEAN_MAX else ''))
+    print(f'worst mean {worst:.2f} (threshold {MEAN_MAX})')
+    return 1 if worst > MEAN_MAX else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8811'))

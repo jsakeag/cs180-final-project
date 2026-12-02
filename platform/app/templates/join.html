@@ -1,39 +1,38 @@
 {% extends "base.html" %}
-{% block title %}Make filters · Filter of the Day{% endblock %}
+{% block title %}Join · Filter of the Day{% endblock %}
 {% block main %}
 {% if token %}
 <section class="prompt compact">
   <h1>Welcome, {{ name }}.</h1>
-  <p>This is your upload token. It's shown <strong>once</strong>; save it now.</p>
+  <p class="actions"><a class="button" href="/make">Make a filter</a></p>
+  <p>You're signed in on this browser. Save this token to sign in on another device (<a href="/login">/login</a>);
+    it's shown <strong>once</strong>:</p>
   <pre class="token">{{ token }}</pre>
-  <p>In the project's <code>filters/</code> folder, save it on your machine:</p>
-  <pre>python3 submit.py --server {{ server }} --token {{ token }}</pre>
+  <details><summary class="muted">Using the Python tools instead?</summary>
+    <pre>cd filters && python3 submit.py --server {{ server }} --token {{ token }}</pre></details>
 </section>
 {% else %}
 <section class="prompt compact">
-  <h1>Make filters</h1>
+  <h1>Join</h1>
   <p>Anyone can vote. To submit filters you need an invite code from the class.</p>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <form method="post" action="/join" class="join">
     <label>Invite code <input name="code" required autocomplete="off"></label>
     <label>Display name <input name="name" required maxlength="30"></label>
-    <button class="button" type="submit">Get my upload token</button>
+    <button class="button" type="submit">Join</button>
   </form>
+  <p class="muted">Already joined? <a href="/login">Sign in with your token</a>.</p>
 </section>
 {% endif %}
 <section class="howto">
-  <h2>How to submit</h2>
+  <h2>How it works</h2>
   <ol>
-    <li>Get the code: the <code>filters/</code> folder of the CS180 project, then <code>pip install -r requirements.txt</code>.</li>
-    <li>Make a filter for today's prompt with any mix of:
-      <ul>
-        <li>a <strong>colour look</strong> from a photo you like: <code>python3 make_filter.py photo.jpg --name mylook</code>, tweak with <code>tune.py</code></li>
-        <li>a <strong>face lens</strong>: <code>python3 camera.py</code>, drag the mesh, <kbd>w</kbd> to save</li>
-        <li>an <strong>effect stack</strong>: copy a file in <code>stacks/</code> and edit it, or paint on your face in <code>camera.py</code> (<kbd>b</kbd>, then <kbd>w</kbd>)</li>
-      </ul></li>
-    <li>Preview it on the test photos: <code>python3 submit.py --look looks/mylook.json --stack stacks/film.json --title "My take" --dry-run</code></li>
-    <li>Upload: the same command without <code>--dry-run</code>. Up to 3 per day.</li>
+    <li>Join with the invite code from your class. Anyone can vote without joining.</li>
+    <li>Open <a href="/make">Make a filter</a>: stack layers (glow, grain, vignette, gradients, colour washes, textures)
+      with Photoshop blend modes and see it live on the test photos.</li>
+    <li>Submit it to today's prompt (up to 3 a day). The site renders it on the test photos and it enters the
+      1v1 voting.</li>
   </ol>
-  <p class="muted">Only the filter's numbers and drawings are uploaded: never your photos or your camera.</p>
+  <p class="muted">Only the filter's settings are uploaded: never your photos or your camera.</p>
 </section>
 {% endblock %}

@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>parity</title>
+<canvas id="c"></canvas><pre id="out">pending</pre>
+<script type="module">
+// Renders every starter stack (grain off: it's random) on every test photo with the browser renderer,
+// and writes PNG data URLs into #out for tests/parity.py to compare against the Python renderer.
+import {StackRenderer} from '/static/editor/render.js';
+const photos = ['portrait_a', 'portrait_b', 'parrots', 'lighthouse'];
+const starters = await (await fetch('/api/starters')).json();
+const r = new StackRenderer(document.getElementById('c'));
+const out = {};
+for (const p of photos) {
+  const img = new Image();
+  await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = `/photos/${p}.jpg`; });
+  r.setPhoto(img);
+  for (const s of starters) {
+    r.render(s.layers.filter(L => L.type !== 'grain'));
+    out[`${s.name}/${p}`] = document.getElementById('c').toDataURL('image/png');
+  }
+}
+document.getElementById('out').textContent = JSON.stringify(out);
+</script>

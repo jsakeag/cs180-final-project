@@ -186,3 +186,39 @@ def test_votes_need_a_cookie(env):
     client.cookies.set('voter', 'forged.000')
     assert client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
                                           'photo': 'parrots'}).status_code == 403
+
+
+def test_web_editor_flow(env):
+    """Join -> signed in by cookie -> submit a web-editor bundle with no token, as make.js does."""
+    client, C, M = env
+    token = join(client, 'Ada')
+    page = client.get('/make')
+    assert page.status_code == 200 and 'Submit as Ada' in page.text
+    starters = client.get('/api/starters').json()
+    film = next(s for s in starters if s['name'] == 'film')
+    assert all('mask' not in L and L['type'] != 'paint' for s in starters for L in s['layers'])
+    import base64, io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new('RGBA', (64, 64), (255, 200, 0, 128)).save(buf, 'PNG')
+    layers = film['layers'] + [{'type': 'image', 'blend': 'screen', 'opacity': .5, 'visible': True,
+                                'path': 'asset:texture_4.png'}]
+    b = {'format': 'filter-bundle-1', 'title': 'From the web', 'look': None, 'lens': None,
+         'stack': {'format': 'layerstack-1', 'name': 'From the web', 'layers': layers},
+         'assets': {'texture_4.png': base64.b64encode(buf.getvalue()).decode()}}
+    r = client.post('/api/submissions', json=b)
+    assert r.status_code == 200, r.text
+    assert client.get(f"/f/{r.json()['id']}").status_code == 200
+    client.cookies.clear()
+    assert client.post('/api/submissions', json=b).status_code == 401
+    r = client.post('/login', data={'token': token}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers['location'] == '/make'
+    assert 'Submit as Ada' in client.get('/make').text
+    assert client.post('/login', data={'token': 'nope'}).text.count('match anyone') == 1
+
+
+def test_forged_maker_cookie(env):
+    client, C, M = env
+    join(client, 'Ada')
+    client.cookies.set('maker', '1.0000')
+    assert 'Submit as' not in client.get('/make').text

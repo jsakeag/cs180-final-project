@@ -14,7 +14,7 @@
   <p class="actions">
     {% if d.count >= 2 %}<a class="button" href="/vote/{{ d.day }}">Vote</a>{% endif %}
     <a class="button ghost" href="/day/{{ d.day }}">All filters</a>
-    {% if d.is_today %}<a class="button ghost" href="/join">Submit one</a>{% endif %}
+    {% if d.is_today %}<a class="button ghost" href="/make">Make one</a>{% endif %}
   </p>
   {% if d.ranked %}{{ grid(d.ranked) }}{% endif %}
 </section>
