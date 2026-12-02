@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Filter Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="brand-name">Filter Studio</span>
+    </div>
+    <div class="actions-left">
+      <button class="btn" id="openBtn" data-hint="Open a photo to edit (or drop one anywhere)  ·  ⌘/Ctrl O">Open Photo</button>
+      <button class="btn" id="matchBtn" data-hint="Copy the colors and mood of any photo you love">Match a Look</button>
+      <span class="photo-name" id="photoName"></span>
+    </div>
+    <div class="actions-right">
+      <button class="btn icon" id="undoBtn" data-hint="Undo  ·  ⌘/Ctrl Z" aria-label="Undo" disabled>↶</button>
+      <button class="btn icon" id="redoBtn" data-hint="Redo  ·  ⇧⌘/Ctrl Z" aria-label="Redo" disabled>↷</button>
+      <button class="btn" id="compareBtn" data-hint="Hold to see the original photo (or hold Space)">Compare</button>
+      <div class="menu-wrap">
+        <button class="btn" id="recipesBtn" aria-haspopup="true" aria-expanded="false"
+                data-hint="Save your settings to reuse later, or load a recipe / CS180 look">Recipes ▾</button>
+        <div class="menu" id="recipesMenu" role="menu">
+          <button role="menuitem" id="saveRecipeBtn">Save recipe…</button>
+          <button role="menuitem" id="loadRecipeBtn">Load recipe or look…</button>
+        </div>
+      </div>
+      <button class="btn" id="lutBtn" data-hint="Download the filter as a .cube LUT for Lightroom, Premiere, CapCut…  ·  ⌘/Ctrl E">Export LUT</button>
+      <button class="btn accent" id="saveBtn" data-hint="Download the edited photo at full size  ·  ⌘/Ctrl S">Save Photo</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="workspace">
+      <div class="stage" id="stage">
+        <canvas id="view" aria-label="Photo preview"></canvas>
+        <div class="badge" id="badge">Original</div>
+        <div class="busy" id="busy">Working…</div>
+      </div>
+
+      <div class="strip">
+        <div class="strip-group">
+          <div class="strip-label">Presets</div>
+          <div class="tiles" id="presetTiles"></div>
+        </div>
+        <div class="strip-divider"></div>
+        <div class="strip-group">
+          <div class="strip-label">CS180 looks</div>
+          <div class="tiles" id="lookTiles"></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="section-head">
+        <span>Matched look</span>
+        <button class="link" data-reset="match">Reset</button>
+      </div>
+      <div class="card" id="matchCard">
+        <div id="matchEmpty">
+          <p class="lead">Copy the look of any photo you love.</p>
+          <p class="sub">Pick a reference picture and its light and colors are matched onto your photo.
+             Or click one of your CS180 looks below the photo.</p>
+          <button class="btn" id="chooseRefBtn">Choose a photo…</button>
+        </div>
+        <div id="matchFull" hidden>
+          <div class="ref-preview" id="refPreview"></div>
+          <div class="ref-row">
+            <span class="ref-name" id="refName"></span>
+            <button class="btn small" id="changeRefBtn">Change</button>
+            <button class="btn small" id="removeRefBtn">Remove</button>
+          </div>
+          <div id="matchSliders"></div>
+        </div>
+      </div>
+      <div id="sliderSections"></div>
+      <button class="btn wide" id="resetAllBtn">Reset all sliders</button>
+    </aside>
+  </main>
+
+  <footer class="status" id="status"></footer>
+
+  <div class="drop" id="drop" hidden>
+    <div class="drop-zone" data-target="photo"><strong>Edit this photo</strong><span>Drop here to open it</span></div>
+    <div class="drop-zone" data-target="ref"><strong>Copy its look</strong><span>Drop here to match its colors</span></div>
+  </div>
+
+  <input type="file" id="photoInput" accept="image/*" hidden>
+  <input type="file" id="refInput" accept="image/*" hidden>
+  <input type="file" id="recipeInput" accept=".json,application/json" hidden>
+
+  <script src="engine.js"></script>
+  <script src="looks.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
