@@ -196,7 +196,8 @@ def test_web_editor_flow(env):
     assert page.status_code == 200 and 'Submit as Ada' in page.text
     starters = client.get('/api/starters').json()
     film = next(s for s in starters if s['name'] == 'film')
-    assert all('mask' not in L and L['type'] != 'paint' for s in starters for L in s['layers'])
+    assert all(L['type'] not in ('paint', 'image') for s in starters for L in s['layers'])
+    assert any('mask' in L for s in starters for L in s['layers'])        # glam / portrait
     import base64, io
     from PIL import Image
     buf = io.BytesIO()
@@ -222,3 +223,39 @@ def test_forged_maker_cookie(env):
     join(client, 'Ada')
     client.cookies.set('maker', '1.0000')
     assert 'Submit as' not in client.get('/make').text
+
+
+def test_face_regions_export_matches_python():
+    """static/editor/face_regions.json must match filters/facemask.py (re-run tools_export_faces.py if not)."""
+    sys.path.insert(0, str(ROOT / 'platform'))
+    import tools_export_faces as T
+    saved = json.loads((ROOT / 'platform/app/static/editor/face_regions.json').read_text())
+    assert saved == json.loads(json.dumps(T.regions()))
+    import numpy as np
+    for name in ('portrait_a', 'portrait_b'):
+        pts = json.loads((ROOT / f'filters/testphotos/{name}_face.json').read_text())
+        assert np.abs(np.array(pts) - np.load(ROOT / f'filters/testphotos/{name}_face.npy')).max() < .01
+
+
+def test_web_submit_with_face_masks(env):
+    """A masked starter (as the editor sends it, masks normalised to lists) renders and is marked uses_face."""
+    client, C, M = env
+    join(client, 'Ada')
+    glam = next(s for s in client.get('/api/starters').json() if s['name'] == 'portrait')
+    layers = []
+    for L in glam['layers']:
+        L = dict(L)
+        if 'mask' in L:
+            m = L['mask'] if isinstance(L['mask'], dict) else {'face': L['mask']}
+            L['mask'] = {'face': [m['face']] if isinstance(m['face'], str) else m['face'],
+                         'feather': m.get('feather', .04), 'grow': m.get('grow', 0), 'invert': bool(m.get('invert'))}
+        layers.append(L)
+    b = {'format': 'filter-bundle-1', 'title': 'Masked', 'look': None, 'lens': None,
+         'stack': {'format': 'layerstack-1', 'name': 'Masked', 'layers': layers}, 'assets': {}}
+    r = client.post('/api/submissions', json=b)
+    assert r.status_code == 200, r.text
+    with C.closing() as db:
+        assert db.execute('SELECT uses_face FROM submissions WHERE id = ?', (r.json()['id'],)).fetchone()[0] == 1
+    bad = json.loads(json.dumps(b))
+    bad['stack']['layers'][0]['mask']['face'] = ['ears']
+    assert client.post('/api/submissions', json=bad).status_code == 422

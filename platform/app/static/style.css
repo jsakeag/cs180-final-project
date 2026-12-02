@@ -103,3 +103,7 @@ code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-si
 .ctl input[type=file] { grid-column: span 2; font-size: .8rem; }
 #submit { width: 100%; }
 #status a { color: var(--accent); font-weight: 600; }
+#preview.mirror { transform: scaleX(-1); }
+.photo-pick #webcam.on { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+.mask { display: grid; gap: .3rem; border-top: 1px dashed var(--line); padding-top: .35rem; margin-top: .1rem; }
+#facestatus { color: var(--accent); font-weight: 600; font-size: .85rem; }

@@ -56,6 +56,20 @@ def test_regions_land_on_the_right_features():
     assert (irises * (1 - eyes)).sum() < .5 * irises.sum()     # irises mostly inside the eyes
 
 
+def test_parse_is_idempotent():
+    for spec in ['background', {'face': 'background', 'invert': True}, 'lips', {'face': ['lips', 'eyes'], 'grow': .1}]:
+        once = M.parse(spec)
+        assert M.parse(once) == once, spec
+
+
+def test_background_layer_covers_the_background():
+    # Regression: Stack parsed the mask and face_mask() parsed it again, flipping 'background' back to the face.
+    img = np.full(SHAPE + (3,), .5, 'float32')
+    out = L.Stack({'layers': [{'type': 'solid', 'color': '#000000', 'mask': {'face': 'background', 'feather': 0}}]})(img, PTS)
+    x, y = np.round(PTS[1]).astype(int)                      # nose tip: untouched
+    assert np.allclose(out[y, x], .5) and out[5, 5].max() == 0
+
+
 def test_background_is_the_inverted_face():
     assert np.allclose(full('face') + full('background'), 1, atol=1e-6)
 

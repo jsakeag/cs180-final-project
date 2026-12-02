@@ -1,6 +1,8 @@
 // /make: the effect-stack editor. Builds the same bundle JSON as filters/submit.py; the server
 // validates it and renders the official previews with Python. This page only previews.
 import {StackRenderer, MODES, DEFAULTS} from './render.js';
+import {loadRegions} from './facemask.js';
+import {Camera} from './camera.js';
 
 const MODE_NAMES = {normal: 'Normal', multiply: 'Multiply', screen: 'Screen', overlay: 'Overlay',
   soft_light: 'Soft Light', hard_light: 'Hard Light', color_dodge: 'Color Dodge', color_burn: 'Color Burn',
@@ -18,6 +20,9 @@ const TYPES = {
   image: {label: 'Texture image', blend: 'screen', params: []},
 };
 const MAX_LAYERS = 12;
+const MASK_REGIONS = {face: 'Whole face', skin: 'Skin', lips: 'Lips', mouth: 'Mouth (opening)', eyes: 'Eyes',
+  left_eye: 'Left eye', right_eye: 'Right eye', irises: 'Irises', brows: 'Eyebrows', nose: 'Nose',
+  background: 'Background (not the face)'};
 const DRAFT = 'fotd-draft-v1';
 
 const $ = s => document.querySelector(s);
@@ -29,11 +34,23 @@ catch (e) { status.textContent = `This browser can't run the editor: ${e.message
 
 const state = {title: '', layers: []};
 let photo = 'portrait_a', before = false, queued = false;
+let face = null;                 // landmarks of what's shown (test portrait or webcam), or null
+const faces = {};                // test photo -> landmarks (precomputed on the server side)
+let camera = null, frame = 0;    // webcam: when on, a render loop runs instead of draw()
 
 function draw() {
-  if (queued) return;
+  if (queued || camera) return;
   queued = true;
-  requestAnimationFrame(() => { queued = false; renderer.render(state.layers, {before}); });
+  requestAnimationFrame(() => { queued = false; renderer.render(state.layers, {before, face}); });
+}
+
+function live() {
+  if (!camera || !camera.video) return;
+  renderer.setPhoto(camera.video);
+  face = camera.face();
+  renderer.render(state.layers, {before, face, seed: ++frame});
+  $('#facestatus').textContent = face ? '' : 'No face found';
+  requestAnimationFrame(live);
 }
 function changed() { saveDraft(); draw(); }
 
@@ -45,14 +62,46 @@ function newLayer(type) {
 }
 
 // ---- photos -------------------------------------------------------------------------------
-function loadPhoto(name) {
+async function loadPhoto(name) {
+  stopCamera();
   photo = name;
+  if (!(name in faces)) {
+    const hasFace = document.querySelector(`[data-photo="${name}"]`)?.dataset.face === '1';
+    faces[name] = hasFace ? await (await fetch(`/photos/${name}_face.json`)).json() : null;
+  }
   const img = new Image();
-  img.onload = () => { renderer.setPhoto(img); draw(); };
+  img.onload = () => { face = faces[name]; renderer.setPhoto(img); draw(); };
   img.src = `/photos/${name}.jpg`;
-  document.querySelectorAll('.photo-pick button').forEach(b => b.classList.toggle('on', b.dataset.photo === name));
+  document.querySelectorAll('.photo-pick button[data-photo]').forEach(b => b.classList.toggle('on', b.dataset.photo === name));
 }
-document.querySelectorAll('.photo-pick button').forEach(b => b.onclick = () => loadPhoto(b.dataset.photo));
+
+const camBtn = $('#webcam');
+async function startCamera() {
+  camBtn.disabled = true;
+  status.textContent = 'Starting the camera and face tracking… (it stays on your device)';
+  try {
+    const c = new Camera();
+    await c.start();
+    camera = c;
+    document.querySelectorAll('.photo-pick button[data-photo]').forEach(b => b.classList.remove('on'));
+    camBtn.classList.add('on'); camBtn.textContent = 'Stop camera';
+    canvas.classList.add('mirror');
+    status.textContent = '';
+    live();
+  } catch (e) {
+    status.textContent = e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in the browser to use the webcam.'
+      : `Couldn't start the camera: ${e.message}`;
+  } finally { camBtn.disabled = false; }
+}
+function stopCamera() {
+  if (!camera) return;
+  camera.stop(); camera = null;
+  camBtn.classList.remove('on'); camBtn.textContent = 'Webcam';
+  canvas.classList.remove('mirror');
+  $('#facestatus').textContent = '';
+}
+camBtn.onclick = () => (camera ? loadPhoto(photo) : startCamera());
+document.querySelectorAll('.photo-pick button[data-photo]').forEach(b => b.onclick = () => loadPhoto(b.dataset.photo));
 const hold = $('#hold');
 hold.addEventListener('pointerdown', () => { before = true; draw(); });
 ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => hold.addEventListener(e, () => { before = false; draw(); }));
@@ -113,10 +162,33 @@ function card(L, i) {
       onclick: () => { L.colors.pop(); rebuild(); }}, '−'));
     body.append(row);
   }
+  body.append(maskControls(L));
   if (L.type === 'image')
     body.append(el('label', {className: 'ctl'}, el('span', {}, L._b64 ? 'Replace' : 'Image'),
       el('input', {type: 'file', accept: 'image/*', onchange: e => loadTexture(L, e.target.files[0])})));
   return el('li', {className: 'layer'}, head, body);
+}
+
+function maskControls(L) {
+  const wrap = el('div', {className: 'mask'});
+  const sel = el('select', {onchange: e => {
+      const v = e.target.value;
+      L.mask = v ? {face: [v], feather: L.mask?.feather ?? .04, grow: L.mask?.grow ?? 0, invert: L.mask?.invert ?? false}
+                 : undefined;
+      if (!v) delete L.mask;
+      rebuild();
+    }},
+    el('option', {value: ''}, 'Whole picture'),
+    ...Object.entries(MASK_REGIONS).map(([k, label]) => el('option', {value: k, selected: L.mask?.face?.[0] === k}, label)));
+  wrap.append(el('label', {className: 'ctl'}, el('span', {}, 'Apply to'), sel));
+  if (L.mask) {
+    wrap.append(slider(L.mask, 'feather', 'Soft edge', 0, .5, .005),
+                slider(L.mask, 'grow', 'Grow', -.5, 1, .01),
+                el('label', {className: 'ctl'}, el('span', {}, 'Invert'),
+                   el('input', {type: 'checkbox', checked: !!L.mask.invert,
+                                onchange: e => { L.mask.invert = e.target.checked; changed(); }})));
+  }
+  return wrap;
 }
 
 function move(i, d) {
@@ -162,6 +234,10 @@ async function loadTexture(L, file) {
 function load(stack) {
   state.layers = stack.layers.map(L => {
     const out = {...newLayer(L.type), ...JSON.parse(JSON.stringify(L))};
+    if (out.mask) {                                       // 'lips' or {face: 'lips'} -> {face: ['lips'], ...}
+      const m = typeof out.mask === 'string' ? {face: out.mask} : out.mask;
+      out.mask = {face: [].concat(m.face), feather: m.feather ?? .04, grow: m.grow ?? 0, invert: !!m.invert};
+    }
     if (out._b64) { out._img = new Image(); out._img.onload = draw; out._img.src = 'data:image/png;base64,' + out._b64; }
     return out;
   });
@@ -178,7 +254,7 @@ function clean(keepImage) {
     return o;
   };
 }
-fetch('/api/starters').then(r => r.json()).then(starters => {
+loadRegions().then(() => fetch('/api/starters')).then(r => r.json()).then(starters => {
   const sel = $('#starter');
   for (const s of starters) sel.append(el('option', {value: s.name}, s.name));
   sel.onchange = () => {
@@ -229,4 +305,4 @@ if (submit) submit.onclick = async () => {
   }
 };
 
-loadPhoto(photo);
+loadRegions().then(() => loadPhoto(photo));

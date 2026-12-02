@@ -94,7 +94,9 @@ def parse(spec):
     for n in names:
         if n not in REGIONS:
             raise ValueError(f'unknown face region {n!r}; have: {", ".join(REGIONS)}')
-    invert = bool(spec.get('invert', False)) != ('background' in names and len(names) == 1)
+    invert = bool(spec.get('invert', False))
+    if names == ['background']:              # 'background' = the face, inverted. Rewritten so parse() is
+        names, invert = ['face'], not invert  # idempotent: Stack parses once and face_mask() again.
     return {'face': names, 'feather': float(spec.get('feather', DEFAULT_FEATHER)),
             'grow': float(spec.get('grow', 0.)), 'invert': invert}
 

@@ -11,7 +11,9 @@
   <div class="stage">
     <canvas id="preview"></canvas>
     <div class="photo-pick">
-      {% for p in photos %}<button data-photo="{{ p }}"><img src="/photos/{{ p }}.jpg" alt="{{ p }}"></button>{% endfor %}
+      {% for p in photos %}<button data-photo="{{ p }}" data-face="{{ 1 if p in portraits else 0 }}"><img src="/photos/{{ p }}.jpg" alt="{{ p }}"></button>{% endfor %}
+      <button class="button ghost" id="webcam">Webcam</button>
+      <span id="facestatus"></span>
       <button class="button ghost" id="hold">Hold: original</button>
     </div>
   </div>
@@ -34,7 +36,8 @@
     {% endif %}
     <p id="status" class="muted" aria-live="polite"></p>
     <p class="muted small">Previews here are rendered in your browser; the site re-renders your filter on the server.
-      Nothing but the filter's settings (and any texture image you add) is uploaded.</p>
+      Nothing but the filter's settings (and any texture image you add) is uploaded: the webcam and face tracking
+      run on your device only.</p>
   </aside>
 </div>
 {% endblock %}

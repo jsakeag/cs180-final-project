@@ -1,9 +1,11 @@
 <!doctype html><meta charset="utf-8"><title>parity</title>
 <canvas id="c"></canvas><pre id="out">pending</pre>
 <script type="module">
-// Renders every starter stack (grain off: it's random) on every test photo with the browser renderer,
+// Renders every starter stack (grain off: it's random) on every test photo, with face landmarks on the portraits, with the browser renderer,
 // and writes PNG data URLs into #out for tests/parity.py to compare against the Python renderer.
 import {StackRenderer} from '/static/editor/render.js';
+import {loadRegions} from '/static/editor/facemask.js';
+await loadRegions();
 const photos = ['portrait_a', 'portrait_b', 'parrots', 'lighthouse'];
 const starters = await (await fetch('/api/starters')).json();
 const r = new StackRenderer(document.getElementById('c'));
@@ -12,8 +14,9 @@ for (const p of photos) {
   const img = new Image();
   await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = `/photos/${p}.jpg`; });
   r.setPhoto(img);
+  const face = p.startsWith('portrait') ? await (await fetch(`/photos/${p}_face.json`)).json() : null;
   for (const s of starters) {
-    r.render(s.layers.filter(L => L.type !== 'grain'));
+    r.render(s.layers.filter(L => L.type !== 'grain'), {face});
     out[`${s.name}/${p}`] = document.getElementById('c').toDataURL('image/png');
   }
 }

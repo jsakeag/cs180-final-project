@@ -271,19 +271,20 @@ def make(request: Request):
         prompt = prompt_text(con, C.today().isoformat())
         mid = maker_cookie(request)
         me = con.execute('SELECT name FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
-    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, photos=C.PHOTO_NAMES)
+    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, photos=C.PHOTO_NAMES,
+                portraits=C.PORTRAITS)
 
 
 @app.get('/api/starters')
 def starters():
-    """Starter effect stacks for the editor (layers it can edit: no face masks or paint yet)."""
+    """Starter effect stacks for the editor (layers it can edit: no paint or texture files yet)."""
     out = []
     for p in sorted((C.CODE / 'stacks').glob('*.json')):
         try:
             st = json.loads(p.read_text())
         except ValueError:
             continue
-        layers = [L for L in st.get('layers', []) if 'mask' not in L and L.get('type') not in ('paint', 'image')]
+        layers = [L for L in st.get('layers', []) if L.get('type') not in ('paint', 'image')]
         if layers and len(layers) == len(st.get('layers', [])):
             out.append({'name': st.get('name', p.stem), 'layers': layers})
     return out

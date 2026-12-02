@@ -22,7 +22,10 @@ export const DEFAULTS = {
   image: {},
 };
 
-const INT_UNIFORMS = new Set(['kind', 'mode', 'gn']);
+import {drawMask, normalize} from './facemask.js';
+
+const INT_UNIFORMS = new Set(['kind', 'mode', 'gn', 'maskMode']);
+const MASK_EDGE = 640;          // masks are drawn at up to this size, then feathered on the GPU
 
 const VS = `#version 300 es
 in vec2 p; out vec2 uv;
@@ -71,6 +74,7 @@ uniform float vAmount, vRadius, vSoft;
 uniform vec3 gcols[8]; uniform int gn; uniform float gAngle; uniform vec2 gRange;
 uniform float nAmount, nSize, seed; uniform bool nMono; uniform vec2 nGrid;
 uniform vec4 imgXf;
+uniform sampler2D mask; uniform int maskMode;   // 0 none, 1 mask, 2 inverted mask
 
 vec3 modef(vec3 b, vec3 s) {
   if (mode == 0) return s;
@@ -140,6 +144,8 @@ void main() {
     vec4 t = texture(img, vec2(uv.x, uv.y) * imgXf.xy + imgXf.zw);
     s = t.rgb; alpha = t.a;
   }
+  if (maskMode == 1) alpha *= texture(mask, uv).r;
+  else if (maskMode == 2) alpha *= 1. - texture(mask, uv).r;
   o = vec4(clamp(b + opacity * alpha * (modef(b, s) - b), 0., 1.), 1.);
 }`;
 
@@ -232,10 +238,20 @@ export class StackRenderer {
     return t;
   }
 
+  // A photo, or a video frame (reuses the texture: call it every frame).
   setPhoto(img) {
-    this.photo = {tex: this.upload(img), w: img.naturalWidth || img.width, h: img.naturalHeight || img.height};
-    this.canvas.width = this.photo.w;
-    this.canvas.height = this.photo.h;
+    const w = img.videoWidth || img.naturalWidth || img.width, h = img.videoHeight || img.naturalHeight || img.height;
+    const gl = this.gl;
+    if (this.photo && img instanceof HTMLVideoElement && this.photo.video) {
+      gl.bindTexture(gl.TEXTURE_2D, this.photo.tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    } else {
+      if (this.photo) gl.deleteTexture(this.photo.tex);
+      this.photo = {tex: this.upload(img), video: img instanceof HTMLVideoElement};
+    }
+    this.photo.w = w; this.photo.h = h;
+    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
   }
 
   pass(prog, out, uniforms, textures) {
@@ -265,17 +281,34 @@ export class StackRenderer {
   }
 
   // Shrink-then-blur, as layers.py does: k = max(1, sigma / 3); shrink only if k > 1.5. -> {tex}
-  blurred(srcTex, w, h, sigma, thr) {
+  blurred(srcTex, w, h, sigma, thr, slot = 'blur') {
     const k = Math.max(1, sigma / 3);
     const shrink = k >= 1.5;
     const sw = shrink ? Math.max(1, Math.round(w / k)) : w, sh = shrink ? Math.max(1, Math.round(h / k)) : h;
-    const a = this.target(sw, sh, 'blurA'), b = this.target(sw, sh, 'blurB');
+    const a = this.target(sw, sh, slot + 'A'), b = this.target(sw, sh, slot + 'B');
     this.pass(this.progs.down, a, {texel: [1 / w, 1 / h], k: shrink ? w / sw : 1, thr: thr || 0}, {t: srcTex});
     const s = sigma * sw / w;
     if (s <= .3) return a;
     this.pass(this.progs.blur, b, {dir: [1 / sw, 0], sigma: s}, {t: a.tex});
     this.pass(this.progs.blur, a, {dir: [0, 1 / sh], sigma: s}, {t: b.tex});
     return a;
+  }
+
+  // A face-masked layer's coverage -> {tex, invert}, or null to skip the layer, or 'all' (no face, inverted).
+  maskFor(spec, face, w, h) {
+    if (!face) return normalize(spec).invert ? 'all' : null;
+    const s = Math.min(1, MASK_EDGE / Math.max(w, h));
+    const mw = Math.max(1, Math.round(w * s)), mh = Math.max(1, Math.round(h * s));
+    this.maskCanvas = this.maskCanvas || document.createElement('canvas');
+    const {sigma, invert} = drawMask(this.maskCanvas, face, spec, mw, mh, s);
+    const gl = this.gl;
+    if (!this.maskTex) this.maskTex = this.upload(this.maskCanvas);
+    else {
+      gl.bindTexture(gl.TEXTURE_2D, this.maskTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, this.maskCanvas);
+    }
+    return {tex: this.blurred(this.maskTex, mw, mh, sigma, 0, 'mask').tex, invert};
   }
 
   imageTexture(layer) {
@@ -286,7 +319,8 @@ export class StackRenderer {
   }
 
   // layers: [{type, blend, opacity, visible, ...params}]; draws the result on the canvas.
-  render(layers, {before = false, seed = 1} = {}) {
+  // face: the photo's 478 face landmarks in pixels (or null), for face-masked layers.
+  render(layers, {before = false, seed = 1, face = null} = {}) {
     if (!this.photo) return;
     const {w, h, tex} = this.photo;
     const size = [w, h];
@@ -297,7 +331,13 @@ export class StackRenderer {
       const P = {...DEFAULTS[L.type], ...L};
       const u = {mode: Math.max(0, MODES.indexOf(L.blend || 'normal')), opacity: Math.min(1, P.opacity), size,
                  intensity: 1, seed};
-      const t = {base: cur.tex, src: cur.tex, img: cur.tex};
+      const t = {base: cur.tex, src: cur.tex, img: cur.tex, mask: cur.tex};
+      u.maskMode = 0;
+      if (L.mask) {
+        const m = this.maskFor(L.mask, face, w, h);
+        if (m === null) continue;                          // no face: masked layer skipped (as layers.py)
+        if (m !== 'all') { t.mask = m.tex; u.maskMode = m.invert ? 2 : 1; }
+      }
       if (L.type === 'glow' || L.type === 'blur') {
         const sigma = P.radius * Math.max(w, h);
         if (L.type === 'blur' && sigma <= .3) continue;
