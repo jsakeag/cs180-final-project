@@ -4,8 +4,7 @@
 <section class="prompt compact">
   <p class="day">{% if prompt %}Today · {{ today }}{% else %}No prompt today{% endif %}</p>
   <h1>{{ prompt or 'Make a filter' }}</h1>
-  {% if not maker %}<p class="sub">You can try the editor now. To submit, <a href="/join">join with an invite code</a>
-    or <a href="/login">sign in</a>.</p>{% endif %}
+
 </section>
 <div class="editor">
   <div class="stage">
@@ -48,9 +47,12 @@
     <p class="muted small">Layers apply bottom to top; the top of the list is the top layer.</p>
     <ol id="layers" class="layers"></ol>
     <p id="empty" class="muted" hidden>No layers yet: add one above.</p>
-    {% if maker %}
-      <button class="button" id="submit" {% if not prompt %}disabled{% endif %}>Submit as {{ maker }}</button>
+    {% if not maker %}
+      <label class="ctl wide2" id="name-row"><span>Your name</span><input id="maker-name" maxlength="30"
+        placeholder="Shown with your filter" autocomplete="nickname"></label>
     {% endif %}
+    <button class="button" id="submit" {% if not prompt %}disabled{% endif %}>{% if maker %}Submit as {{ maker }}{% else %}Submit{% endif %}</button>
+    {% if not maker %}<p class="muted small">Submitted before? <a href="/login">Sign in with your token</a>.</p>{% endif %}
     <p id="status" class="muted" aria-live="polite"></p>
     <p class="muted small">Previews here are rendered in your browser; the site re-renders your filter on the server.
       Nothing but the filter's settings (and any texture image you add) is uploaded: the webcam and face tracking

@@ -12,13 +12,12 @@ Live: https://filters.142-93-20-186.sslip.io
 cd platform
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest httpx
 .venv/bin/python -m app.admin prompt add $(date +%F) "Golden hour"     # data goes to platform/data/
-.venv/bin/python -m app.admin invite new --code DEMO
 .venv/bin/uvicorn app.main:app --reload                                # http://127.0.0.1:8000
 .venv/bin/pytest tests
 ```
 
 Submit to your local server: `cd ../filters && python3 submit.py --server http://127.0.0.1:8000 --token ...`
-(get the token at `/join`).
+(get a token at `/join`).
 
 ## Deploy
 
@@ -35,7 +34,6 @@ cd /opt/cs180-filters/platform
 A="sudo -u filters env $(cat /etc/filters.env | xargs) ../venv/bin/python -m app.admin"
 $A prompt queue prompts.txt          # fill the next empty days, one line each
 $A prompt list
-$A invite new --uses 40 --note "CS180"
 $A makers
 $A hide 12                           # take a submission down
 journalctl -u filters -f             # logs

@@ -419,15 +419,24 @@ if (submit) submit.onclick = async () => {
   const b = bundle();
   if (!b.title) { status.textContent = 'Give your filter a title.'; $('#title').focus(); return; }
   if (!b.stack && !b.lens) { status.textContent = 'Add a layer or a face lens first.'; return; }
+  const nameInput = $('#maker-name');
+  const name = nameInput ? nameInput.value.trim() : '';
+  if (nameInput && name.length < 2) { status.textContent = 'Add your name (shown with your filter).'; nameInput.focus(); return; }
   submit.disabled = true;
   status.textContent = 'Rendering on the server… (a few seconds)';
   try {
-    const r = await fetch('/api/submissions', {method: 'POST', headers: {'content-type': 'application/json'},
-                                               body: JSON.stringify(b)});
+    const url = nameInput ? `/api/submissions?name=${encodeURIComponent(name)}` : '/api/submissions';
+    const r = await fetch(url, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
     const res = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(res.detail || `server said ${r.status}`);
     status.innerHTML = '';
     status.append('Submitted! ', el('a', {href: new URL(res.url).pathname}, 'See your filter →'));
+    if (res.token) {                       // first submission: this browser is now signed in as res.name
+      $('#name-row')?.remove();
+      submit.textContent = `Submit as ${res.name}`;
+      status.append(el('p', {className: 'small'}, 'To sign in on another device, keep this token: ',
+                       el('code', {}, res.token)));
+    }
   } catch (e) {
     status.textContent = `Couldn't submit: ${e.message}`;
   } finally {

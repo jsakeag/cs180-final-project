@@ -13,13 +13,13 @@
 </section>
 {% else %}
 <section class="prompt compact">
-  <h1>Join</h1>
-  <p>Anyone can vote. To submit filters you need an invite code from the class.</p>
+  <h1>Pick a name</h1>
+  <p>You don't need this to make a filter: <a href="/make">open the editor</a> and add your name when you submit.
+    Picking a name here gets you a token, for signing in on another device or using the Python tools.</p>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <form method="post" action="/join" class="join">
-    <label>Invite code <input name="code" required autocomplete="off"></label>
     <label>Display name <input name="name" required maxlength="30"></label>
-    <button class="button" type="submit">Join</button>
+    <button class="button" type="submit">Get my token</button>
   </form>
   <p class="muted">Already joined? <a href="/login">Sign in with your token</a>.</p>
 </section>
@@ -27,11 +27,11 @@
 <section class="howto">
   <h2>How it works</h2>
   <ol>
-    <li>Join with the invite code from your class. Anyone can vote without joining.</li>
-    <li>Open <a href="/make">Make a filter</a>: stack layers (glow, grain, vignette, gradients, colour washes, textures)
-      with Photoshop blend modes and see it live on the test photos.</li>
-    <li>Submit it to today's prompt (up to 3 a day). The site renders it on the test photos and it enters the
-      1v1 voting.</li>
+    <li>Every day there's a new prompt. Open <a href="/make">Make a filter</a>: face lenses, face masks and layers
+      (glow, grain, vignette, gradients, colour washes, textures) with Photoshop blend modes, live on your webcam.</li>
+    <li>Submit it to today's prompt with your name (up to 3 a day). The site renders it on the test photos and
+      it enters the 1v1 voting, open until the end of the next day.</li>
+    <li>Anyone can vote; no sign-up.</li>
   </ol>
   <p class="muted">Only the filter's settings are uploaded: never your photos or your camera.</p>
 </section>

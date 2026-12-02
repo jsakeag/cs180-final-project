@@ -161,7 +161,9 @@ M0 to M2 can be built and tested entirely on the Mac. Nothing touches the drople
 ## 7. Decisions
 
 1. Voting: anonymous (cookie), no accounts.
-2. Uploading: invite code + display name -> upload token. No passwords.
+2. Uploading: open to everyone (changed from invite codes): the editor asks for a display name on the first
+   submission, which signs that browser in; a token is shown for other devices / `submit.py`. Limits: 3 filters per
+   name and 6 per IP address per day, 5 new names per IP per day; `hide` for moderation.
 3. URL: `https://filters.142-93-20-186.sslip.io`.
 4. Photos: none of users are stored (see the top). Test photos are 4 Kodak test images (2 portraits, 2 scenes).
 5. Timing: Pacific time; submit on day D, vote on D and D+1. Prompts are queued with the admin CLI.
@@ -180,7 +182,7 @@ droplet keeps the Python renderer as the authority.
   a JavaScript renderer on the server would need a headless browser (~300 MB+; the droplet has ~250 MB free).
 - **Two renderers, one format:** JS/WebGL for editing, Python for previews. A parity test (headless Chrome vs
   Python on the starter filters) keeps them close.
-- **Sign-in:** joining with an invite code sets a signed `maker` cookie and opens the editor. The upload token is
+- **Sign-in:** the first submission with a display name sets a signed `maker` cookie (no invite code, no join step). The upload token is
   still shown once, to sign in on another device (`/login`) or to use `submit.py`, which keeps working.
 - **Privacy is unchanged:** the webcam and any reference photo stay in the browser; only the filter's numbers and
   drawings are uploaded.

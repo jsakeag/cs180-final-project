@@ -24,6 +24,8 @@ PORTRAITS = PHOTO_NAMES[:2]
 
 MAX_UPLOAD = 2_000_000
 PER_MAKER_PER_DAY = 3
+PER_IP_PER_DAY = 6              # submissions from one address per day (anyone can submit, no accounts)
+NEW_NAMES_PER_IP_PER_DAY = 5
 VOTES_PER_HOUR = 300
 VOTES_PER_HOUR_IP = 600
 
@@ -53,6 +55,10 @@ def closes_label(day):
     return (closes_at(day) - dt.timedelta(minutes=1)).strftime('%a') + ' midnight'
 
 
+def stamp_ago(seconds):
+    return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=seconds)).isoformat(timespec='seconds')
+
+
 def stamp():
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
 
@@ -69,6 +75,9 @@ def connect():
 def init():
     with closing() as db:
         db.executescript((HERE / 'schema.sql').read_text())
+        for table in ('makers', 'submissions'):         # added after launch: ALTER existing databases
+            if 'ip' not in {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN ip TEXT NOT NULL DEFAULT ''")
 
 
 @contextmanager

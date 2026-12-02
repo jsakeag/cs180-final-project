@@ -1,8 +1,7 @@
-"""Click through the web editor in real Chrome (Playwright): join, edit layers, upload a texture, submit.
+"""Click through the web editor in real Chrome (Playwright): edit layers, upload a texture, submit with a name.
 
     FILTERS_DEV=1 FILTERS_DATA=/tmp/fotd .venv/bin/uvicorn app.main:app --port 8811 &
     FILTERS_DATA=/tmp/fotd .venv/bin/python -m app.admin prompt add $(TZ=America/Los_Angeles date +%F) "Test"
-    FILTERS_DATA=/tmp/fotd .venv/bin/python -m app.admin invite new --code WEB
     .venv/bin/pip install playwright && .venv/bin/python tests/e2e_editor.py http://127.0.0.1:8811
 """
 import secrets
@@ -24,11 +23,9 @@ def main(server):
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         pg.on('dialog', lambda d: d.accept())
-        pg.goto(f'{server}/join')
-        pg.fill('input[name=code]', 'WEB')
-        pg.fill('input[name=name]', 'e2e ' + secrets.token_hex(2))
-        pg.click('button[type=submit]')
-        pg.click('text=Make a filter >> nth=-1')
+        pg.goto(f'{server}/make')
+        pg.evaluate('localStorage.clear()')
+        pg.reload()
         pg.wait_for_selector('#layers .layer')
         n = pg.locator('#layers .layer').count()
         pg.select_option('#add', 'gradient')
@@ -43,8 +40,11 @@ def main(server):
         pg.click('#hold')
         pg.click('[data-photo=parrots]')
         pg.fill('#title', 'e2e filter')
+        name = 'e2e ' + secrets.token_hex(2)
+        pg.fill('#maker-name', name)
         pg.click('#submit')
         pg.wait_for_selector('#status a', timeout=60000)
+        assert pg.inner_text('#submit') == f'Submit as {name}' and 'token' in pg.inner_text('#status')
         pg.goto(f'{server}/make')
         pg.wait_for_selector('#layers .layer')
         assert pg.locator('#layers .layer').count() == n + 2, 'draft not restored'

@@ -31,8 +31,8 @@ def env(tmp_path, monkeypatch):
         yield client, C, M
 
 
-def join(client, name, code='CS180'):
-    r = client.post('/join', data={'code': code, 'name': name})
+def join(client, name):
+    r = client.post('/join', data={'name': name})
     assert r.status_code == 200
     import re
     m = re.search(r'<pre class="token">([^<]+)</pre>', r.text)
@@ -61,12 +61,65 @@ def test_pages(env):
 
 def test_join(env):
     client, C, M = env
-    assert join(client, 'Ada') is not None
+    assert join(client, 'Ada') is not None                  # no invite code needed
     assert join(client, 'ada') is None                      # name taken (case-insensitive)
-    assert join(client, 'Bob', code='nope') is None
+    assert join(client, 'B') is None                        # too short
     with C.closing() as db:
-        assert db.execute("SELECT uses_left FROM invites").fetchone()[0] == 4
         assert 'token' not in db.execute('SELECT * FROM makers').fetchone().keys()
+
+
+def test_submit_with_just_a_name(env):
+    """The editor's flow with no sign-in: ?name= creates the maker on the first upload and signs the browser in."""
+    client, C, M = env
+    client.cookies.clear()
+    b = bundle_json('First')
+    assert client.post('/api/submissions', content=b).status_code == 401          # no name, no sign-in
+    r = client.post('/api/submissions', params={'name': '  Grace   Hopper '}, content=b)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body['name'] == 'Grace Hopper' and body['token']
+    assert 'Submit as Grace Hopper' in client.get('/make').text                   # cookie set
+    r = client.post('/api/submissions', content=bundle_json('Second'))            # now signed in: no name needed
+    assert r.status_code == 200 and 'token' not in r.json()
+    client.cookies.clear()
+    r = client.post('/api/submissions', params={'name': 'grace hopper'}, content=b)
+    assert r.status_code == 409                                                    # taken
+    assert client.post('/login', data={'token': body['token']}, follow_redirects=False).status_code == 303
+
+
+def test_per_ip_limits(env, monkeypatch):
+    client, C, M = env
+    monkeypatch.setattr(C, 'PER_IP_PER_DAY', 2)
+    monkeypatch.setattr(C, 'NEW_NAMES_PER_IP_PER_DAY', 3)
+    for i, name in enumerate(['Ann', 'Bea']):
+        client.cookies.clear()
+        assert client.post('/api/submissions', params={'name': name}, content=bundle_json(f'F{i}')).status_code == 200
+    client.cookies.clear()
+    r = client.post('/api/submissions', params={'name': 'Cat'}, content=bundle_json('F3'))
+    assert r.status_code == 429 and 'one place' in r.json()['detail']             # 3rd filter from this address
+    assert join(client, 'Dot') is not None                                         # 3rd new name: allowed
+    assert join(client, 'Eve') is None                                             # 4th: too many
+
+
+def test_old_database_gets_new_columns(tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setenv('FILTERS_DATA', str(tmp_path))
+    db = sqlite3.connect(tmp_path / 'filters.db')
+    db.executescript("""CREATE TABLE makers (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        token_hash TEXT NOT NULL UNIQUE, invite TEXT NOT NULL, voter TEXT, created TEXT NOT NULL);
+        CREATE TABLE submissions (id INTEGER PRIMARY KEY, maker INTEGER NOT NULL, day TEXT NOT NULL, title TEXT NOT NULL,
+        parts TEXT NOT NULL, uses_face INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'ready', rating REAL NOT NULL
+        DEFAULT 1500, games INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, placed INTEGER NOT NULL
+        DEFAULT 0, above INTEGER, below INTEGER, created TEXT NOT NULL);""")
+    db.close()
+    for m in [m for m in sys.modules if m == 'app' or m.startswith('app.')]:
+        del sys.modules[m]
+    from app import config as C
+    C.init()
+    C.init()                                                                       # idempotent
+    with C.closing() as db:
+        for t in ('makers', 'submissions'):
+            assert 'ip' in {r['name'] for r in db.execute(f'PRAGMA table_info({t})')}
 
 
 def test_upload_and_render(env):

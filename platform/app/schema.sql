@@ -15,9 +15,10 @@ CREATE TABLE IF NOT EXISTS makers (
     id          INTEGER PRIMARY KEY,
     name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
     token_hash  TEXT NOT NULL UNIQUE,     -- sha256 of the upload token; the token itself is never stored
-    invite      TEXT NOT NULL,
+    invite      TEXT NOT NULL DEFAULT '', -- unused since sign-up opened to everyone
     voter       TEXT,                     -- voter cookie of the browser that joined (no voting on own filters)
-    created     TEXT NOT NULL
+    created     TEXT NOT NULL,
+    ip          TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS submissions (
@@ -34,7 +35,8 @@ CREATE TABLE IF NOT EXISTS submissions (
     placed     INTEGER NOT NULL DEFAULT 0,
     above      INTEGER,                   -- placement bounds (see ranking.py)
     below      INTEGER,
-    created    TEXT NOT NULL
+    created    TEXT NOT NULL,
+    ip         TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS submissions_day ON submissions(day, status);
 

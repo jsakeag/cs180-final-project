@@ -23,7 +23,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -210,29 +210,43 @@ def join_form(request: Request):
     return page(request, 'join.html', token=None, error=None)
 
 
-@app.post('/join', response_class=HTMLResponse)
-def join(request: Request, code: str = Form(...), name: str = Form(...)):
-    ip = client_ip(request)
-    q = join_attempts[ip]
-    while q and q[0] < time.time() - 3600:
-        q.popleft()
-    if len(q) >= 10:
-        return page(request, 'join.html', token=None, error='Too many tries; wait an hour.')
-    q.append(time.time())
-    name = ' '.join(name.split())[:30]
+def clean_name(name):
+    return ' '.join((name or '').split())[:30]
+
+
+def check_new_name(con, name, ip):
+    """Raise HTTPException unless `name` can be taken by a new maker from this address."""
     if len(name) < 2:
-        return page(request, 'join.html', token=None, error='Pick a display name (2 to 30 characters).')
+        raise HTTPException(422, 'pick a display name (2 to 30 characters)')
+    if con.execute('SELECT 1 FROM makers WHERE name = ?', (name,)).fetchone():
+        raise HTTPException(409, 'that name is taken: pick another (or sign in with your token)')
+    n = con.execute("SELECT COUNT(*) FROM makers WHERE ip = ? AND created > ?",
+                    (ip, C.stamp_ago(86400))).fetchone()[0]
+    if n >= C.NEW_NAMES_PER_IP_PER_DAY:
+        raise HTTPException(429, 'too many new names from here today')
+
+
+def create_maker(con, name, request):
+    """-> (id, token). Call inside a transaction, after check_new_name."""
     token = secrets.token_urlsafe(24)
-    with db() as con, C.transaction(con):
-        inv = con.execute('SELECT uses_left FROM invites WHERE code = ?', (code.strip(),)).fetchone()
-        if inv is None or inv['uses_left'] <= 0:
-            return page(request, 'join.html', token=None, error='That invite code is not valid.')
-        if con.execute('SELECT 1 FROM makers WHERE name = ?', (name,)).fetchone():
-            return page(request, 'join.html', token=None, error='That name is taken.')
-        con.execute('UPDATE invites SET uses_left = uses_left - 1 WHERE code = ?', (code.strip(),))
-        con.execute('INSERT INTO makers (name, token_hash, invite, voter, created) VALUES (?, ?, ?, ?, ?)',
-                    (name, token_hash(token), code.strip(), request.state.voter, C.stamp()))
-        maker_id = con.execute('SELECT id FROM makers WHERE name = ?', (name,)).fetchone()[0]
+    cur = con.execute("INSERT INTO makers (name, token_hash, invite, voter, created, ip) VALUES (?, ?, '', ?, ?, ?)",
+                      (name, token_hash(token), request.state.voter, C.stamp(), client_ip(request)))
+    return cur.lastrowid, token
+
+
+@app.post('/join', response_class=HTMLResponse)
+def join(request: Request, name: str = Form(...)):
+    """Pick a name and get an upload token (for submit.py or another device). The editor doesn't need this:
+    submitting there with a name does the same."""
+    if _throttled(request):
+        return page(request, 'join.html', token=None, error='Too many tries; wait an hour.')
+    name = clean_name(name)
+    try:
+        with db() as con, C.transaction(con):
+            check_new_name(con, name, client_ip(request))
+            maker_id, token = create_maker(con, name, request)
+    except HTTPException as e:
+        return page(request, 'join.html', token=None, error=e.detail[0].upper() + e.detail[1:] + '.')
     resp = page(request, 'join.html', token=token, name=name, error=None,
                 server=str(request.base_url).rstrip('/'))
     sign_in(resp, maker_id)
@@ -368,14 +382,14 @@ async def vote(request: Request):
 # --------------------------------------------------------------------------
 # Upload API (filters/submit.py)
 # --------------------------------------------------------------------------
-def maker_from(request, con):
+def maker_from(request, con, required=True):
     """The uploading maker: a Bearer token (submit.py) or the signed-in cookie (the web editor)."""
     auth = request.headers.get('authorization', '')
     if not auth.lower().startswith('bearer '):
         mid = maker_cookie(request)
         r = con.execute('SELECT * FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
-        if r is None:
-            raise HTTPException(401, 'not signed in: join with an invite code first')
+        if r is None and required:
+            raise HTTPException(401, 'not signed in')
         return r
     r = con.execute('SELECT * FROM makers WHERE token_hash = ?', (token_hash(auth[7:].strip()),)).fetchone()
     if r is None:
@@ -432,21 +446,38 @@ async def upload(request: Request):
     if len(raw) > C.MAX_UPLOAD:
         raise HTTPException(413, 'bundle too large (2 MB max)')
     day = C.today().isoformat()
+    ip = client_ip(request)
+    new_name = None                       # no sign-in: the editor sends ?name= and the first upload creates it
     with db() as con:
-        maker = maker_from(request, con)
+        maker = maker_from(request, con, required=False)
+        if maker is None:
+            new_name = clean_name(request.query_params.get('name'))
+            if not new_name:
+                raise HTTPException(401, 'add your name to submit')
+            check_new_name(con, new_name, ip)
         if prompt_text(con, day) is None:
             raise HTTPException(409, 'no prompt today')
-        n = con.execute("SELECT COUNT(*) FROM submissions WHERE maker = ? AND day = ? ",
-                        (maker['id'], day)).fetchone()[0]
-        if n >= C.PER_MAKER_PER_DAY:
-            raise HTTPException(429, f'at most {C.PER_MAKER_PER_DAY} filters per day')
+        if maker is not None:
+            n = con.execute('SELECT COUNT(*) FROM submissions WHERE maker = ? AND day = ?',
+                            (maker['id'], day)).fetchone()[0]
+            if n >= C.PER_MAKER_PER_DAY:
+                raise HTTPException(429, f'at most {C.PER_MAKER_PER_DAY} filters per day')
+        n = con.execute('SELECT COUNT(*) FROM submissions WHERE ip = ? AND day = ?', (ip, day)).fetchone()[0]
+        if n >= C.PER_IP_PER_DAY:
+            raise HTTPException(429, f'at most {C.PER_IP_PER_DAY} filters per day from one place')
     import anyio
     tmp, meta = await anyio.to_thread.run_sync(prepare, raw)
+    token = None
     try:
         with db() as con, C.transaction(con):
-            cur = con.execute('INSERT INTO submissions (maker, day, title, parts, uses_face, created) '
-                              'VALUES (?, ?, ?, ?, ?, ?)', (maker['id'], day, meta['title'], ','.join(meta['parts']),
-                                                           int(meta['uses_face']), C.stamp()))
+            if maker is None:
+                check_new_name(con, new_name, ip)              # again: someone may have taken it meanwhile
+                maker_id, token = create_maker(con, new_name, request)
+            else:
+                maker_id = maker['id']
+            cur = con.execute('INSERT INTO submissions (maker, day, title, parts, uses_face, created, ip) '
+                              'VALUES (?, ?, ?, ?, ?, ?, ?)', (maker_id, day, meta['title'], ','.join(meta['parts']),
+                                                              int(meta['uses_face']), C.stamp(), ip))
             sid = cur.lastrowid
             subs = ready_subs(con, day)
             s = next(x for x in subs if x['id'] == sid)
@@ -456,7 +487,12 @@ async def upload(request: Request):
             shutil.move(str(tmp / 'out'), C.SUBS / str(sid))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    return {'id': sid, 'day': day, 'url': f'{str(request.base_url).rstrip("/")}/f/{sid}'}
+    body = {'id': sid, 'day': day, 'url': f'{str(request.base_url).rstrip("/")}/f/{sid}'}
+    if token is None:
+        return body
+    resp = JSONResponse(dict(body, name=new_name, token=token))   # signed in from now on, in this browser
+    sign_in(resp, maker_id)
+    return resp
 
 
 @app.get('/healthz')
