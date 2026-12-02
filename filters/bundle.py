@@ -33,6 +33,7 @@ MAX_ASSETS = 8
 MAX_ASSET_PX = 2048
 MAX_LAYERS = 12
 MAX_OPS = 20
+MAX_OFFSET = 2.                 # lens drags, in face units (eye distances); the web editor clamps to the same
 ASSET_RE = re.compile(r'^[A-Za-z0-9_.-]{1,40}\.png$')
 PHOTOS = HERE / 'testphotos'
 
@@ -205,7 +206,15 @@ def check_lens(lens):
             raise BundleError(f'{w}: unknown lens op {kind!r}')
     offsets = lens.get('offsets')
     if offsets is not None:
-        offsets = _array(offsets, (478, 2), -2, 2, 'lens.offsets')
+        # Dragging adds up, so big edits can go past the limit: clip them (camera.py lenses have no limit).
+        # Only non-numbers are an error.
+        try:
+            a = np.asarray(offsets, dtype='float64')
+        except (TypeError, ValueError):
+            raise BundleError('lens.offsets: expected numbers') from None
+        if a.shape != (478, 2) or not np.isfinite(a).all():
+            raise BundleError('lens.offsets: expected 478 x 2 finite numbers')
+        offsets = np.clip(a, -MAX_OFFSET, MAX_OFFSET).tolist()
     return {'format': 'facelens-1', 'name': _str(lens.get('name', 'lens'), 60, 'lens.name'),
             'ops': out_ops, 'offsets': offsets}
 

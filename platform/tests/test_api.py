@@ -334,3 +334,20 @@ def test_credits_page(env):
     client, C, M = env
     r = client.get('/credits')
     assert r.status_code == 200 and 'Unsplash' in r.text and 'Kodak' in r.text
+
+
+def test_big_lens_drags_are_clipped_not_rejected(env):
+    """Regression: dragging the mesh far gave offsets past +-2 and the upload failed ("lens.offsets: numbers must be
+    finite and in [-2, 2]"). They're clipped now; only non-numbers are rejected."""
+    client, C, M = env
+    join(client, 'Ada')
+    off = [[0, 0]] * 478
+    off[152] = [0, 3.7]
+    lens = {'format': 'facelens-1', 'name': 'big_eyes', 'ops': [], 'offsets': off}
+    b = {'format': 'filter-bundle-1', 'title': 'Long chin', 'look': None, 'lens': lens, 'stack': None, 'assets': {}}
+    r = client.post('/api/submissions', json=b)
+    assert r.status_code == 200, r.text
+    saved = json.loads((C.SUBS / str(r.json()['id']) / 'bundle.json').read_text())
+    assert saved['lens']['offsets'][152] == [0, 2]
+    bad = json.loads(json.dumps(b)); bad['lens']['offsets'][3] = [None, 0]
+    assert client.post('/api/submissions', json=bad).status_code == 422

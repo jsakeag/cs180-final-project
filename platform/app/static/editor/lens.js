@@ -4,6 +4,7 @@
 import Delaunator from '/static/vendor/delaunator.js';
 
 export const N = 478;
+export const MAX_OFFSET = 2;     // face units (eye distances); the server's limit (bundle.py)
 let M = null;
 export async function loadMesh() {
   if (!M) M = await (await fetch('/static/editor/mesh.json')).json();
@@ -127,8 +128,9 @@ export function drag(lens, pts, i, deltaPx, brush) {
   const F = faceFrame(pts), f = toFace(pts, F), d = pixelsToFace(deltaPx, F), r2 = 2 * brush * brush;
   f.forEach((p, j) => {
     const dx = p[0] - f[i][0], dy = p[1] - f[i][1], w = Math.exp(-(dx * dx + dy * dy) / r2);
-    lens.offsets[2 * j] += w * d[0];
-    lens.offsets[2 * j + 1] += w * d[1];
+    const c = v => Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, v));
+    lens.offsets[2 * j] = c(lens.offsets[2 * j] + w * d[0]);
+    lens.offsets[2 * j + 1] = c(lens.offsets[2 * j + 1] + w * d[1]);
   });
 }
 
@@ -140,7 +142,8 @@ export function faceScale(pts) {
 // For the bundle: facemesh's lens JSON (offsets null when untouched)
 export function lensJSON(lens) {
   const any = lens.offsets.some(v => v !== 0);
-  const offsets = any ? Array.from({length: N}, (_, i) => [+lens.offsets[2 * i].toFixed(5), +lens.offsets[2 * i + 1].toFixed(5)]) : null;
+  const num = v => (Number.isFinite(v) ? +Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, v)).toFixed(5) : 0);
+  const offsets = any ? Array.from({length: N}, (_, i) => [num(lens.offsets[2 * i]), num(lens.offsets[2 * i + 1])]) : null;
   return {format: 'facelens-1', name: lens.name, ops: lens.ops, offsets};
 }
 export function lensFrom(json) {
