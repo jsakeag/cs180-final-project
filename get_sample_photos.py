@@ -16,7 +16,6 @@ from pathlib import Path
 
 DATA = Path(__file__).parent / 'data'
 
-
 def fetch(url, dst):
     if dst.exists():
         return

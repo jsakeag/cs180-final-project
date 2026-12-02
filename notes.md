@@ -14,3 +14,6 @@ Show a filter on its maker's own face, next to the test-photo previews. Matchups
 - **Deletion (not built yet):** delete the selfie and its renders when that day's voting closes (within 48 h, since
   voting runs until the end of the next day). A scheduled job; keep selfies out of the nightly backups and logs.
   **Don't promise deletion on the site until this exists.** Be honest that anything public can be screenshotted.
+
+# Try it feature
+- option to try filters on the submitted list
