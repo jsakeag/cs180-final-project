@@ -1,6 +1,6 @@
 /* Filter Studio engine: the filter math, the "match a photo" engine and LUT export.
  *
- * A JavaScript port of filter_studio.py and match_photo.py (the CS180 project's
+ * A JavaScript port of filter_studio.py and filters/photofilter.py (the CS180 project's
  * reference matching, from the "Reference Lab RAW Style Matching" notebook).
  * Colors are display sRGB values from 0 to 1.
  */
@@ -103,7 +103,7 @@
     };
   }
 
-  // ------------------------------------------------- match engine (match_photo.py)
+  // ------------------------------------------------- match engine (filters/photofilter.py)
   const QS = Array.from({ length: 25 }, (_, i) => 0.01 + i * (0.98 / 24));
   const GRID_N = 1024;
   const GRID = new Float64Array(GRID_N);
@@ -334,7 +334,7 @@
       let r = r0, g = g0, b = b0;
 
       if (useMatch) {
-        // match_photo.apply_model: light curve, colour curves, zone offsets
+        // photofilter.apply_model: light curve, colour curves, zone offsets
         const y = r * LUMA_R + g * LUMA_G + b * LUMA_B;
         const s = mTone * (interpGrid(y, L) - y);
         const br = r + s, bg = g + s, bb = b + s;

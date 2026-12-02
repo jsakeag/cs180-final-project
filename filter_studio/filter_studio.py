@@ -2,12 +2,11 @@
 """
 Filter Studio: a simple filter and LUT maker for beginners.
 
-How to run:
-    1. Install the two helper packages (one time only):
-           pip3 install numpy pillow
-       (optional, for the most accurate "Match a photo" results: pip3 install scipy)
+How to run (from the repo root):
+    1. Install the helper packages (one time only):
+           pip3 install numpy scipy pillow
     2. Start the app:
-           python3 filter.py
+           python3 filter_studio/filter_studio.py
 
 What you can do:
     * Open a photo (or play with the built-in sample image)
@@ -18,15 +17,13 @@ What you can do:
     * Export a .cube LUT to use in Lightroom, Photoshop, Premiere,
       DaVinci Resolve, Final Cut, CapCut, VN, FFmpeg and more
     * Save your settings as a "recipe" (.json) to load again later.
-      The CS180 looks in the looks/ folder load too.
+      The CS180 looks in filters/looks/ load too.
 
-"Match a photo" uses the reference-matching engine from the CS180 project
-(match_photo.py, kept in this folder) when scipy is installed. Otherwise it uses a built-in copy of the same method (straight-line
-curves instead of smooth PCHIP curves, so results are very close but not identical).
+"Match a photo" uses the CS180 project's reference-matching engine,
+filters/photofilter.py, so a look matches the same way here as in camera.py.
 """
 
 import colorsys
-import importlib
 import json
 import os
 import sys
@@ -35,7 +32,7 @@ try:
     import numpy as np
     from PIL import Image, ImageOps
 except ImportError:
-    print("Filter Studio needs two packages. Install them with:\n\n    pip3 install numpy pillow\n")
+    print("Filter Studio needs a few packages. Install them with:\n\n    pip3 install numpy scipy pillow\n")
     sys.exit(1)
 
 
@@ -258,150 +255,42 @@ def make_sample_image(w=900, h=600):
 # "Match a photo": copy the look of a reference picture
 # --------------------------------------------------------------------------
 #
-# Same method as match_photo.py, the CS180 project's engine (from the "Reference Lab
-# RAW Style Matching" notebook):
+# Uses photofilter.py from the CS180 project (../filters/), the engine behind
+# camera.py, apply_filter.py and the website (from the "Reference Lab RAW Style
+# Matching" notebook):
 #   1. light curve: match 25 brightness quantiles of the photo to the reference
 #   2. RGB curves: match each color channel's quantiles (color part only)
 #   3. zone offsets: mean color difference in 5 tonal zones (blacks..whites)
 # A reference is stored only as its statistics, so it works on any photo:
 # the curves are refitted to whichever photo you're editing.
 
-_QS = np.linspace(.01, .99, 25)
-_GRID = np.linspace(0, 1, 1024, dtype=np.float32)
-_CENTERS = np.linspace(0, 1, 5, dtype=np.float32)
-_FIT_EDGE = 1280
-_SAMPLES = 40000
+FILTERS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "filters")
+LOOKS_DIR = os.path.join(FILTERS_DIR, "looks")
+
+if FILTERS_DIR not in sys.path:
+    sys.path.insert(0, FILTERS_DIR)
+try:
+    import photofilter as pf
+except ImportError as exc:
+    print(f"Filter Studio needs the CS180 filters/ folder next to it and its packages ({exc}).\n"
+          "Install them with:\n\n    pip3 install numpy scipy pillow\n")
+    sys.exit(1)
 
 
-def _light(x):
-    return x @ LUMA
-
-
-def _zone_weights(y):
-    z = np.maximum(1 - np.abs(y[..., None] - _CENTERS) / .25, 0)
-    return z / np.maximum(z.sum(-1, keepdims=True), 1e-8)
-
-
-def _sample_pixels(x, n=_SAMPLES):
-    flat = x.reshape(-1, 3)
-    if len(flat) > n:
-        flat = flat[np.random.default_rng(41).choice(len(flat), n, replace=False)]
-    return flat
-
-
-def _downsize(img, edge=_FIT_EDGE):
-    img = img.copy()
-    img.thumbnail((edge, edge), Image.LANCZOS)
-    return img
-
-
-class BuiltinMatcher:
-    """Numpy-only copy of match_photo.py's global matching (no scipy needed)."""
-    name = "built-in matcher"
+class Matcher:
+    """Reference matching, done by photofilter.py."""
 
     def load_reference(self, path):
-        img = _downsize(ImageOps.exif_transpose(Image.open(path)).convert("RGB"))
-        return np.asarray(img, dtype=np.float32) / 255.0
+        return pf.load_image(path, pf.FIT_LONG_EDGE, raw_half=True)
 
     def reference_stats(self, ref):
-        b = _sample_pixels(ref)
-        zb = _zone_weights(_light(b))
-        wsum = zb.sum(0)
-        means = (zb.T @ b) / np.maximum(wsum, 1)[:, None]
-        return {"light_q": np.quantile(_light(b), _QS).tolist(),
-                "rgb_q": [np.quantile(b[:, c], _QS).tolist() for c in range(3)],
-                "zone_mean": means.tolist(),
-                "zone_weight": wsum.tolist()}
-
-    @staticmethod
-    def _curve(xa, yb, max_shift, flat=False):
-        ux, inv = np.unique(xa, return_inverse=True)
-        uy = np.bincount(inv, weights=yb) / np.bincount(inv)
-        if len(ux) < 3 or flat:
-            return _GRID.copy()
-        inside = (ux > 1e-5) & (ux < 1 - 1e-5)
-        xx = np.r_[0, ux[inside], 1]
-        yy = np.r_[0, uy[inside], 1]
-        lut = np.interp(_GRID, xx, np.maximum.accumulate(yy))
-        lut = np.clip(lut, _GRID - max_shift, _GRID + max_shift)
-        return np.clip(.15 * _GRID + .85 * lut, 0, 1).astype(np.float32)
-
-    @staticmethod
-    def _apply_light(x, lut):
-        y = _light(x)
-        return x + (np.interp(y, _GRID, lut).astype(np.float32) - y)[..., None]
+        return pf.reference_stats(pf.sample_pixels(ref))
 
     def fit(self, photo, stats):
-        small = np.asarray(_downsize(Image.fromarray((np.clip(photo, 0, 1) * 255).astype(np.uint8))),
-                           dtype=np.float32) / 255.0
-        a = _sample_pixels(small)
-        ya = _light(a)
-        lum = self._curve(np.quantile(ya, _QS), np.asarray(stats["light_q"]), .30, np.ptp(ya) < 1e-4)
-        at = self._apply_light(a, lum)
-        curves = []
-        for c in range(3):
-            ac = np.clip(at[:, c], 0, 1)
-            curves.append(self._curve(np.quantile(ac, _QS), np.asarray(stats["rgb_q"][c]), .18,
-                                      np.ptp(ac) < 1e-4))
-        za = _zone_weights(np.clip(_light(at), 0, 1))
-        offsets = []
-        for k in range(5):
-            wa = za[:, k]
-            ma = (at * wa[:, None]).sum(0) / max(wa.sum(), 1)
-            d = np.clip(np.asarray(stats["zone_mean"][k]) - ma, -.15, .15)
-            d -= _light(d)
-            reliability = min(1, wa.sum() / 200, stats["zone_weight"][k] / 200)
-            offsets.append(d * reliability)
-        return {"light": lum, "rgb": np.stack(curves), "zones": np.asarray(offsets, dtype=np.float32)}
-
-    def apply(self, x, model, tone=1.0, color=1.0):
-        base = self._apply_light(x, model["light"])
-        base = x + tone * (base - x)
-        curved = np.stack([np.interp(np.clip(base[..., c], 0, 1), _GRID, model["rgb"][c])
-                           for c in range(3)], -1).astype(np.float32)
-        delta = curved - base
-        delta -= _light(delta)[..., None]
-        offsets = _zone_weights(np.clip(_light(base), 0, 1)) @ model["zones"]
-        return base + color * (.65 * delta + .35 * offsets)
-
-
-class ProjectMatcher(BuiltinMatcher):
-    """Uses match_photo.py (the CS180 project's engine) (exact notebook results, RAW support)."""
-    name = "CS180 project engine (match_photo.py)"
-
-    def __init__(self, pf):
-        self.pf = pf
-
-    def load_reference(self, path):
-        return self.pf.load_image(path, self.pf.FIT_LONG_EDGE, raw_half=True)
-
-    def reference_stats(self, ref):
-        return self.pf.reference_stats(self.pf.sample_pixels(ref))
-
-    def fit(self, photo, stats):
-        pf = self.pf
         return pf.fit_model(pf.sample_pixels(pf.downsize(photo.astype(np.float32), pf.FIT_LONG_EDGE)), stats)
 
     def apply(self, x, model, tone=1.0, color=1.0):
-        return self.pf.apply_model(x.astype(np.float32), model, tone, color)
-
-
-def project_filters_dir():
-    """The folder holding match_photo.py and looks/ (the folder this file is in)."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    return here if os.path.isfile(os.path.join(here, "match_photo.py")) else None
-
-
-def get_matcher():
-    d = project_filters_dir()
-    if d:
-        try:
-            if d not in sys.path:
-                sys.path.insert(0, d)
-            return ProjectMatcher(importlib.import_module("match_photo"))
-        except Exception:     # usually scipy not installed
-            pass
-    return BuiltinMatcher()
+        return pf.apply_model(x.astype(np.float32), model, tone, color)
 
 
 def recipe_from_project_look(look):
@@ -510,7 +399,7 @@ class FilterStudio:
         self._style()
 
         # state
-        self.matcher = get_matcher()
+        self.matcher = Matcher()
         self.match_stats = None
         self.match_model = None
         self.match_name = None
@@ -1190,10 +1079,8 @@ class FilterStudio:
         self._flash(f"Saved recipe {os.path.basename(path)}")
 
     def load_recipe(self):
-        d = project_filters_dir()
-        looks = os.path.join(d, "looks") if d else None
-        path = self._ask("open", title="Load a recipe, or a CS180 look (looks/*.json)",
-                         initialdir=looks if looks and os.path.isdir(looks) else None,
+        path = self._ask("open", title="Load a recipe, or a CS180 look (filters/looks/*.json)",
+                         initialdir=LOOKS_DIR if os.path.isdir(LOOKS_DIR) else None,
                          filetypes=[("Recipe or look", "*.json")])
         if not path:
             return
