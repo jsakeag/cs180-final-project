@@ -2,6 +2,45 @@
 
 Photo filters and Snapchat-style face lenses on your webcam.
 
+## For teammates
+
+**Live site:** https://filters.142-93-20-186.sslip.io (Filter of the Day: a daily prompt, a filter editor in
+the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**.
+
+**Code:** the work is on the `keagan-filters` branch.
+
+| Folder | What |
+|---|---|
+| `filters/` | The Python filter code (colour looks, face lenses, masks, paint, effect layers) and the desktop tools. The server also uses it to render submissions. |
+| `platform/` | The website: FastAPI + SQLite app, the browser editor (`app/static/editor/`), deploy scripts. Plan and decisions: [`platform/PLAN.md`](platform/PLAN.md). |
+| `notes.md` | Ideas for later. |
+
+**Run the site locally:**
+
+```bash
+cd platform
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest httpx
+.venv/bin/python -m app.admin prompt add $(TZ=America/Los_Angeles date +%F) "Test prompt"
+.venv/bin/uvicorn app.main:app --reload          # http://127.0.0.1:8000 (data in platform/data/, gitignored)
+.venv/bin/pytest tests                            # and in filters/: python3 -m pytest tests
+```
+
+**Deploying** (`platform/deploy.sh`) needs SSH access to the droplet. Don't share keys. Send Keagan your **public**
+key (`cat ~/.ssh/id_ed25519.pub`; make one with `ssh-keygen -t ed25519` if you have none). Once it's added, put
+this in `~/.ssh/config`, check that `ssh cs180` works, then run `platform/deploy.sh` from the repo root:
+
+```
+Host cs180
+    HostName 142.93.20.186
+    User root
+```
+
+Running the site (prompts, hiding a submission, re-rendering) is in [`platform/README.md`](platform/README.md).
+The droplet also runs another app (mock-beli); `deploy.sh` only touches Filter of the Day.
+
+**Never commit:** private keys, the server's `/etc/filters.env` (it signs everyone's cookies), or any `.env` file.
+The IP above is fine to share: it's part of the site's address anyway.
+
 ## Setup
 
 ```bash
