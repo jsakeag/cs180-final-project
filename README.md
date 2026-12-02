@@ -13,6 +13,7 @@ the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**.
 |---|---|
 | `filters/` | The Python filter code (colour looks, face lenses, masks, paint, effect layers) and the desktop tools. The server also uses it to render submissions. |
 | `platform/` | The website: FastAPI + SQLite app, the browser editor (`app/static/editor/`), deploy scripts. Plan and decisions: [`platform/PLAN.md`](platform/PLAN.md). |
+| `filter_studio/` | Filter Studio: a beginner photo filter and LUT maker (web: open `index.html`; desktop: `python3 filter_studio/filter_studio.py`). Matches looks with `filters/photofilter.py`. After changing `filters/looks/`, run `python3 filter_studio/build_looks.py` to update the web app's built-in looks. |
 | `notes.md` | Ideas for later. |
 
 **Run the site locally:**
@@ -22,7 +23,7 @@ cd platform
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest httpx
 .venv/bin/python -m app.admin prompt add $(TZ=America/Los_Angeles date +%F) "Test prompt"
 .venv/bin/uvicorn app.main:app --reload          # http://127.0.0.1:8000 (data in platform/data/, gitignored)
-.venv/bin/pytest tests                            # and in filters/: python3 -m pytest tests
+.venv/bin/pytest tests                            # and in filters/: python3 -m pytest tests; repo root: python3 -m pytest filter_studio/tests
 ```
 
 **Deploying** (`platform/deploy.sh`) needs SSH access to the droplet. Don't share keys. Send Keagan your **public**
