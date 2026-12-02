@@ -453,13 +453,12 @@ class Renderer:
 
 
 def test_photos():
-    """-> [(name, float sRGB, landmarks or None)] for the fixed test photos."""
+    """Yields (name, float sRGB, landmarks or None) for the fixed test photos, one at a time (30 photos as floats
+    at once would be ~140 MB on a 458 MB server)."""
     import photofilter as pf
-    out = []
     for name in PHOTO_NAMES:
         face = PHOTOS / f'{name}_face.npy'
-        out.append((name, pf.load_image(PHOTOS / f'{name}.jpg'), np.load(face) if face.exists() else None))
-    return out
+        yield name, pf.load_image(PHOTOS / f'{name}.jpg'), np.load(face) if face.exists() else None
 
 
 def render_previews(bundle, outdir):

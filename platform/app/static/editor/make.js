@@ -423,7 +423,7 @@ if (submit) submit.onclick = async () => {
   const name = nameInput ? nameInput.value.trim() : '';
   if (nameInput && name.length < 2) { status.textContent = 'Add your name (shown with your filter).'; nameInput.focus(); return; }
   submit.disabled = true;
-  status.textContent = 'Rendering on all the test photos on the server… (about 15 seconds)';
+  status.textContent = 'Rendering on all 30 test photos on the server… (up to half a minute)';
   try {
     const url = nameInput ? `/api/submissions?name=${encodeURIComponent(name)}` : '/api/submissions';
     const r = await fetch(url, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
