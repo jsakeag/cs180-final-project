@@ -7,11 +7,11 @@
   <p class="sub">by {{ s.maker }} · {{ s.parts|join(' + ') }} ·
     {% if rank %}#{{ rank }} of {{ of }} · rating {{ s.rating }} · {{ s.wins }}–{{ s.games - s.wins }}{% else %}being placed{% endif %}</p>
   <p class="actions"><a class="button ghost" href="/media/{{ s.id }}/bundle.json" download="{{ s.title }}.json">Download filter</a></p>
-  <p class="muted">Hold a photo to see the original.</p>
+  <p class="muted">Hold a photo to see the original; click to open it full size.</p>
 </section>
 <div class="photos">
 {% for p in photos %}
-  <figure class="compare"><img src="{{ p.img }}" data-original="{{ p.original }}" alt="{{ s.title }} on {{ p.name }}"></figure>
+  <figure class="compare"><a href="{{ p.img }}"><img src="{{ p.thumb }}" data-original="{{ p.original }}" alt="{{ s.title }} on {{ p.name }}" loading="lazy"></a></figure>
 {% endfor %}
 </div>
 {% endblock %}

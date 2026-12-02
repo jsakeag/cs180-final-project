@@ -393,7 +393,7 @@ Promise.all([loadRegions(), loadMesh()]).then(() => fetch('/api/starters')).then
   else load(starters.find(s => s.name === 'film') || {layers: []});
   updateLensUI();
   // The webcam is the default view; the test photos are the fallback (and what the site renders on).
-  if (!(await startCamera())) loadPhoto('portrait_a');
+  if (!(await startCamera())) loadPhoto(document.querySelector('[data-photo]').dataset.photo);
 });
 $('#title').oninput = e => { state.title = e.target.value; saveDraft(); };
 $('#clear').onclick = () => { if (confirm('Remove all layers?')) { state.layers = []; rebuild(); } };
@@ -423,7 +423,7 @@ if (submit) submit.onclick = async () => {
   const name = nameInput ? nameInput.value.trim() : '';
   if (nameInput && name.length < 2) { status.textContent = 'Add your name (shown with your filter).'; nameInput.focus(); return; }
   submit.disabled = true;
-  status.textContent = 'Rendering on the server… (a few seconds)';
+  status.textContent = 'Rendering on all the test photos on the server… (about 15 seconds)';
   try {
     const url = nameInput ? `/api/submissions?name=${encodeURIComponent(name)}` : '/api/submissions';
     const r = await fetch(url, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});

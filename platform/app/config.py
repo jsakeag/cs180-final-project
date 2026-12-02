@@ -19,8 +19,19 @@ if not SECRET:
 TZ = ZoneInfo('America/Los_Angeles')
 SUBS = DATA / 'subs'                    # subs/<id>/: bundle.json, meta.json, <photo>.jpg, <photo>_thumb.jpg
 PHOTOS = CODE / 'testphotos'
-PHOTO_NAMES = ['portrait_a', 'portrait_b', 'parrots', 'lighthouse']
-PORTRAITS = PHOTO_NAMES[:2]
+
+
+def _photos():
+    """Test photos from filters/testphotos/photos.json (FILTERS_PHOTOS=a,b,... narrows them, as bundle.py)."""
+    import json
+    photos = json.loads((PHOTOS / 'photos.json').read_text())
+    only = [n for n in os.environ.get('FILTERS_PHOTOS', '').split(',') if n]
+    return [p for p in photos if not only or p['name'] in only]
+
+
+PHOTO_LIST = _photos()
+PHOTO_NAMES = [p['name'] for p in PHOTO_LIST]
+PORTRAITS = [p['name'] for p in PHOTO_LIST if p['face']]
 
 MAX_UPLOAD = 2_000_000
 PER_MAKER_PER_DAY = 3

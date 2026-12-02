@@ -121,7 +121,7 @@ def prompt_text(con, day):
 def card(con, s, photo=None):
     """What the pages and the vote API show for a submission."""
     maker = con.execute('SELECT name FROM makers WHERE id = ?', (s['maker'],)).fetchone()
-    photo = photo or (C.PORTRAITS[0] if s['uses_face'] else 'parrots')
+    photo = photo or (C.PORTRAITS[0] if s['uses_face'] else C.PHOTO_NAMES[0] if 'parrots' not in C.PHOTO_NAMES else 'parrots')
     return dict(id=s['id'], title=s['title'], maker=maker['name'] if maker else '?', rating=round(s['rating']),
                 games=s['games'], wins=s['wins'], placed=s['placed'], parts=s['parts'].split(','),
                 img=f'/media/{s["id"]}/{photo}.jpg', thumb=f'/media/{s["id"]}/{photo}_thumb.jpg')
@@ -187,9 +187,17 @@ def filter_page(request: Request, sid: int):
         c = card(con, s)
         text = prompt_text(con, s['day'])
         rank = [x['id'] for x in R.ranking(ready_subs(con, s['day']))]
-    photos = [dict(name=p, img=f'/media/{sid}/{p}.jpg', original=f'/photos/{p}.jpg') for p in C.PHOTO_NAMES]
+    photos = [dict(name=p, img=f'/media/{sid}/{p}.jpg', thumb=f'/media/{sid}/{p}_thumb.jpg', original=f'/photos/{p}.jpg')
+              for p in C.PHOTO_NAMES if (C.SUBS / str(sid) / f'{p}_thumb.jpg').exists()]
+    if s['uses_face']:                                  # face filters first: that's where they show
+        photos.sort(key=lambda p: p['name'] not in C.PORTRAITS)
     return page(request, 'filter.html', s=c, day=s['day'], text=text, photos=photos,
                 rank=rank.index(sid) + 1 if sid in rank else None, of=len(rank))
+
+
+@app.get('/credits', response_class=HTMLResponse)
+def credits(request: Request):
+    return page(request, 'credits.html', photos=C.PHOTO_LIST)
 
 
 @app.get('/archive', response_class=HTMLResponse)
@@ -285,8 +293,7 @@ def make(request: Request):
         prompt = prompt_text(con, C.today().isoformat())
         mid = maker_cookie(request)
         me = con.execute('SELECT name FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
-    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, photos=C.PHOTO_NAMES,
-                portraits=C.PORTRAITS)
+    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, photos=C.PHOTO_LIST)
 
 
 @app.get('/api/starters')
@@ -331,7 +338,9 @@ def matchup(request: Request, day: str):
             body = dict(done=True, count=len(subs))
         else:
             a, b = pair
-            photo = random.choice(C.PORTRAITS if a['uses_face'] or b['uses_face'] else C.PHOTO_NAMES)
+            both = [p for p in (C.PORTRAITS if a['uses_face'] or b['uses_face'] else C.PHOTO_NAMES)
+                    if (C.SUBS / str(a['id']) / f'{p}.jpg').exists() and (C.SUBS / str(b['id']) / f'{p}.jpg').exists()]
+            photo = random.choice(both or C.PHOTO_NAMES[:1])
             body = dict(done=False, photo=photo, original=f'/photos/{photo}.jpg',
                         a=card(con, a, photo), b=card(con, b, photo))
     return body

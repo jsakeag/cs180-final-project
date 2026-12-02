@@ -49,7 +49,8 @@ footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 2r
 .pick .name { display: block; padding: .5rem; font-weight: 600; }
 @media (max-width: 640px) { .pair { gap: .4rem; } .pick .name { font-size: .8rem; padding: .35rem; } .top nav a { margin-left: .75rem; } }
 
-.photos { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.photos { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.photos img { aspect-ratio: 1; object-fit: cover; }
 .compare { margin: 0; }
 .compare img { width: 100%; border-radius: var(--radius); display: block; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 
@@ -118,3 +119,10 @@ code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-si
 .wide-icon { padding: 0 .7rem; }
 #mesh-tools { display: grid; gap: .35rem; }
 #mesh-tools[hidden] { display: none; }
+.photo-strip { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: .4rem; scrollbar-width: thin; }
+.photo-strip button { flex: none; padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; }
+.photo-strip button.on { border-color: var(--accent); }
+.photo-strip img { display: block; width: 64px; height: 48px; object-fit: cover; border-radius: 6px; }
+.strip-label { margin: .6rem 0 .3rem; }
+.credits td { padding: .2rem .8rem .2rem 0; vertical-align: top; }
+.credits img { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; }

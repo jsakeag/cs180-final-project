@@ -35,7 +35,18 @@ MAX_LAYERS = 12
 MAX_OPS = 20
 ASSET_RE = re.compile(r'^[A-Za-z0-9_.-]{1,40}\.png$')
 PHOTOS = HERE / 'testphotos'
-PHOTO_NAMES = ['portrait_a', 'portrait_b', 'parrots', 'lighthouse']
+
+
+def photo_list():
+    """The fixed test photos (testphotos/photos.json, made by testphotos/build.py). FILTERS_PHOTOS=a,b,... limits
+    them to those names (the tests use it to stay quick)."""
+    import os
+    photos = json.loads((PHOTOS / 'photos.json').read_text())
+    only = [n for n in os.environ.get('FILTERS_PHOTOS', '').split(',') if n]
+    return [p for p in photos if not only or p['name'] in only]
+
+
+PHOTO_NAMES = [p['name'] for p in photo_list()]
 THUMB_EDGE = 400
 
 

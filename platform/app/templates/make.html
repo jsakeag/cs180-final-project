@@ -14,10 +14,12 @@
     </div>
     <div class="photo-pick">
       <button class="button ghost" id="webcam">Webcam</button>
-      <span class="muted small">or the site's test photos:</span>
-      {% for p in photos %}<button data-photo="{{ p }}" data-face="{{ 1 if p in portraits else 0 }}"><img src="/photos/{{ p }}.jpg" alt="{{ p }}"></button>{% endfor %}
       <span id="facestatus"></span>
       <button class="button ghost" id="hold">Hold: original</button>
+    </div>
+    <p class="muted small strip-label">Or the site's {{ photos|length }} test photos (faces first):</p>
+    <div class="photo-strip">
+      {% for p in photos|sort(attribute='name')|sort(attribute='face', reverse=True) %}<button data-photo="{{ p.name }}" data-face="{{ 1 if p.face else 0 }}" title="{{ p.name }}"><img src="/photos/{{ p.name }}_thumb.jpg" alt="{{ p.name }}" loading="lazy"></button>{% endfor %}
     </div>
     <p class="muted small">Submitted filters are shown on the test photos, so check yours there before you submit.</p>
   </div>

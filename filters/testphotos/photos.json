@@ -1,0 +1,272 @@
+[
+ {
+  "name": "portrait_a",
+  "face": true,
+  "width": 512,
+  "height": 768,
+  "author": "Kodak",
+  "url": "https://r0k.us/graphics/kodak/",
+  "license": "Kodak test images"
+ },
+ {
+  "name": "portrait_b",
+  "face": true,
+  "width": 768,
+  "height": 512,
+  "author": "Kodak",
+  "url": "https://r0k.us/graphics/kodak/",
+  "license": "Kodak test images"
+ },
+ {
+  "name": "parrots",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "Kodak",
+  "url": "https://r0k.us/graphics/kodak/",
+  "license": "Kodak test images"
+ },
+ {
+  "name": "lighthouse",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "Kodak",
+  "url": "https://r0k.us/graphics/kodak/",
+  "license": "Kodak test images"
+ },
+ {
+  "name": "sunglasses",
+  "face": true,
+  "width": 768,
+  "height": 512,
+  "author": "Alexander Shustov",
+  "url": "https://unsplash.com/photos/AHBiSKaENwc",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "window",
+  "face": true,
+  "width": 593,
+  "height": 768,
+  "author": "Mar\u00eda Victoria Heredia Reyes",
+  "url": "https://unsplash.com/photos/0Hvh69RZjXs",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "curls",
+  "face": true,
+  "width": 512,
+  "height": 768,
+  "author": "Roksolana Zasiadko",
+  "url": "https://unsplash.com/photos/LyeduBb2Auk",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "yellow_wall",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "Rodion Kutsaev",
+  "url": "https://unsplash.com/photos/IJ25m7fXqtk",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "antler",
+  "face": false,
+  "width": 768,
+  "height": 516,
+  "author": "Oscar Keys",
+  "url": "https://unsplash.com/photos/eW9H6Udi2Cw",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "jellyfish",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "\u8d1d\u8389\u513f NG",
+  "url": "https://unsplash.com/photos/bviex5lwf3s",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "coffee",
+  "face": false,
+  "width": 768,
+  "height": 432,
+  "author": "Justin Leibow",
+  "url": "https://unsplash.com/photos/ZJsseAxEcqM",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "gull",
+  "face": false,
+  "width": 768,
+  "height": 510,
+  "author": "davide ragusa",
+  "url": "https://unsplash.com/photos/ATutAPqj4zw",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "leaf",
+  "face": false,
+  "width": 768,
+  "height": 576,
+  "author": "Buzo Jes\u00fas",
+  "url": "https://unsplash.com/photos/pHM4a_RZSLE",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "feet",
+  "face": false,
+  "width": 510,
+  "height": 768,
+  "author": "How-Soon Ngu",
+  "url": "https://unsplash.com/photos/7Vz3DtQDT3Q",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "stripes",
+  "face": false,
+  "width": 768,
+  "height": 481,
+  "author": "S\u00e9rgio Rola",
+  "url": "https://unsplash.com/photos/4aQY2CrXsa8",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "coast",
+  "face": false,
+  "width": 768,
+  "height": 464,
+  "author": "Tiago Aguiar",
+  "url": "https://unsplash.com/photos/uXzNVOZT5no",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "fireworks",
+  "face": false,
+  "width": 768,
+  "height": 576,
+  "author": "kazuend",
+  "url": "https://unsplash.com/photos/tsMVvBbpyGM",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "field",
+  "face": false,
+  "width": 768,
+  "height": 513,
+  "author": "Silvestri Matteo",
+  "url": "https://unsplash.com/photos/6-C0VRsagUw",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "purple_bay",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "Nitish Kadam",
+  "url": "https://unsplash.com/photos/L1B7G6XmG_8",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "aurora",
+  "face": false,
+  "width": 768,
+  "height": 432,
+  "author": "Vashishtha Jogi",
+  "url": "https://unsplash.com/photos/bClr95glx6k",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "coffee_beans",
+  "face": false,
+  "width": 768,
+  "height": 513,
+  "author": "Padurariu Alexandru",
+  "url": "https://unsplash.com/photos/mqyMjCTWJyQ",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "salad",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "Monstruo Estudio",
+  "url": "https://unsplash.com/photos/lQy6mHZ7fYk",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "pier",
+  "face": false,
+  "width": 768,
+  "height": 497,
+  "author": "Tom Butler",
+  "url": "https://unsplash.com/photos/YOQDokJipFg",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "canyon",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "Sebastian Boguszewicz",
+  "url": "https://unsplash.com/photos/YG_Fxyqz9xg",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "strawberries",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "veeterzy",
+  "url": "https://unsplash.com/photos/OJJIaFZOeX4",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "lake",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "Joshua Earle",
+  "url": "https://unsplash.com/photos/YxJ5AfKFgFE",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "bridge",
+  "face": false,
+  "width": 768,
+  "height": 512,
+  "author": "Ramiro Checchi",
+  "url": "https://unsplash.com/photos/BpN4qo98j-Y",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "neon_city",
+  "face": false,
+  "width": 768,
+  "height": 506,
+  "author": "Wojtek Witkowski",
+  "url": "https://unsplash.com/photos/h7rOzTmGxWE",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "tiger",
+  "face": false,
+  "width": 576,
+  "height": 768,
+  "author": "Paula Borowska",
+  "url": "https://unsplash.com/photos/OM7CvKnhjfs",
+  "license": "Unsplash License"
+ },
+ {
+  "name": "husky",
+  "face": false,
+  "width": 768,
+  "height": 432,
+  "author": "Alexander Dimitrov",
+  "url": "https://unsplash.com/photos/KGy1GFeKBu4",
+  "license": "Unsplash License"
+ }
+]

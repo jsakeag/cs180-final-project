@@ -18,6 +18,7 @@ TODAY = dt.date(2026, 12, 3)
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv('FILTERS_DATA', str(tmp_path))
     monkeypatch.setenv('FILTERS_SECRET', 'test-secret')
+    monkeypatch.setenv('FILTERS_PHOTOS', 'portrait_a,portrait_b,parrots,lighthouse')   # 4 of the 30: quick renders
     for m in [m for m in sys.modules if m == 'app' or m.startswith('app.')]:
         del sys.modules[m]
     from app import config as C
@@ -314,3 +315,22 @@ def test_web_submit_with_face_masks(env):
     bad = json.loads(json.dumps(b))
     bad['stack']['layers'][0]['mask']['face'] = ['ears']
     assert client.post('/api/submissions', json=bad).status_code == 422
+
+
+def test_test_photo_set():
+    """filters/testphotos: 30 photos, 5 with faces, every file present, credits on every photo."""
+    photos = json.loads((ROOT / 'filters/testphotos/photos.json').read_text())
+    assert len(photos) == 30 and sum(p['face'] for p in photos) == 5
+    d = ROOT / 'filters/testphotos'
+    for p in photos:
+        assert (d / f"{p['name']}.jpg").exists() and (d / f"{p['name']}_thumb.jpg").exists()
+        assert p['author'] and p['url'].startswith('https://') and p['license']
+        if p['face']:
+            assert (d / f"{p['name']}_face.npy").exists() and (d / f"{p['name']}_face.json").exists()
+    assert [p['name'] for p in photos][:4] == ['portrait_a', 'portrait_b', 'parrots', 'lighthouse']   # old names kept
+
+
+def test_credits_page(env):
+    client, C, M = env
+    r = client.get('/credits')
+    assert r.status_code == 200 and 'Unsplash' in r.text and 'Kodak' in r.text
