@@ -482,10 +482,10 @@ async def upload(request: Request):
         if maker is not None:
             n = con.execute('SELECT COUNT(*) FROM submissions WHERE maker = ? AND day = ?',
                             (maker['id'], day)).fetchone()[0]
-            if n >= C.PER_MAKER_PER_DAY:
+            if C.PER_MAKER_PER_DAY and n >= C.PER_MAKER_PER_DAY:
                 raise HTTPException(429, f'at most {C.PER_MAKER_PER_DAY} filters per day')
         n = con.execute('SELECT COUNT(*) FROM submissions WHERE ip = ? AND day = ?', (ip, day)).fetchone()[0]
-        if n >= C.PER_IP_PER_DAY:
+        if C.PER_IP_PER_DAY and n >= C.PER_IP_PER_DAY:
             raise HTTPException(429, f'at most {C.PER_IP_PER_DAY} filters per day from one place')
     import anyio
     tmp, meta = await anyio.to_thread.run_sync(prepare, raw)

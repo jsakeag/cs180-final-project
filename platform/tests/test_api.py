@@ -354,3 +354,11 @@ def test_big_lens_drags_are_clipped_not_rejected(env):
     assert saved['lens']['offsets'][152] == [0, 2]
     bad = json.loads(json.dumps(b)); bad['lens']['offsets'][3] = [None, 0]
     assert client.post('/api/submissions', json=bad).status_code == 422
+
+
+def test_no_daily_filter_limit_by_default(env):
+    client, C, M = env
+    assert C.PER_MAKER_PER_DAY == 0 and C.PER_IP_PER_DAY == 0
+    join(client, 'Ada')
+    for i in range(5):                                   # more than the old limits of 3 per name
+        assert client.post('/api/submissions', content=bundle_json(f'F{i}')).status_code == 200

@@ -162,8 +162,8 @@ M0 to M2 can be built and tested entirely on the Mac. Nothing touches the drople
 
 1. Voting: anonymous (cookie), no accounts.
 2. Uploading: open to everyone (changed from invite codes): the editor asks for a display name on the first
-   submission, which signs that browser in; a token is shown for other devices / `submit.py`. Limits: 3 filters per
-   name and 6 per IP address per day, 5 new names per IP per day; `hide` for moderation.
+   submission, which signs that browser in; a token is shown for other devices / `submit.py`. Limits: none on filters
+   (removed at the user's request), 5 new names per IP per day; `hide` for moderation.
 3. URL: `https://filters.142-93-20-186.sslip.io`.
 4. Photos: none of users are stored (see the top). Test photos are 4 Kodak test images (2 portraits, 2 scenes).
 5. Timing: Pacific time; submit on day D, vote on D and D+1. Prompts are queued with the admin CLI.

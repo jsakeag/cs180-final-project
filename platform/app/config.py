@@ -34,8 +34,8 @@ PHOTO_NAMES = [p['name'] for p in PHOTO_LIST]
 PORTRAITS = [p['name'] for p in PHOTO_LIST if p['face']]
 
 MAX_UPLOAD = 2_000_000
-PER_MAKER_PER_DAY = 3
-PER_IP_PER_DAY = 6              # submissions from one address per day (anyone can submit, no accounts)
+PER_MAKER_PER_DAY = 0           # filters per name per day; 0 = unlimited
+PER_IP_PER_DAY = 0              # filters from one address per day; 0 = unlimited
 NEW_NAMES_PER_IP_PER_DAY = 5
 VOTES_PER_HOUR = 300
 VOTES_PER_HOUR_IP = 600
