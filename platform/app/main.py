@@ -293,7 +293,7 @@ def make(request: Request):
         prompt = prompt_text(con, C.today().isoformat())
         mid = maker_cookie(request)
         me = con.execute('SELECT name FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
-    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, photos=C.PHOTO_LIST)
+    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, photo_count=len(C.PHOTO_NAMES))
 
 
 @app.get('/api/starters')

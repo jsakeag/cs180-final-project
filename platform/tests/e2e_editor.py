@@ -21,7 +21,7 @@ def main(server):
         b = p.chromium.launch(channel='chrome', args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         pg = b.new_page(viewport={'width': 1300, 'height': 1000})
         pg.on('pageerror', lambda e: errors.append(str(e)))
-        pg.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        pg.on('console', lambda m: m.type == 'error' and not m.text.startswith('INFO:') and errors.append(m.text))  # MediaPipe logs info via console.error
         pg.on('dialog', lambda d: d.accept())
         pg.goto(f'{server}/make')
         pg.evaluate('localStorage.clear()')
@@ -36,9 +36,12 @@ def main(server):
         pg.locator('#layers .layer', has_text='Gradient').locator('select').first.select_option('soft_light')
         # a face mask on the gradient, previewed on a portrait
         pg.locator('#layers .layer', has_text='Gradient').locator('.mask select').select_option('lips')
-        pg.click('[data-photo=portrait_b]')
+        assert pg.locator('[data-photo]').count() == 0, 'test photos should only appear after submitting'
+        photos = Path(__file__).parents[2] / 'filters' / 'testphotos'
+        pg.set_input_files('#own-photo', str(photos / 'portrait_b.jpg'))      # "Use a photo": stays in the browser
+        pg.wait_for_function("document.getElementById('status').textContent === ''", timeout=90000)
+        assert pg.inner_text('#facestatus') == '', 'face not found in own photo'
         pg.click('#hold')
-        pg.click('[data-photo=parrots]')
         pg.fill('#title', 'e2e filter')
         name = 'e2e ' + secrets.token_hex(2)
         pg.fill('#maker-name', name)

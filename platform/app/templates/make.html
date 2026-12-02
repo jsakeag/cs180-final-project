@@ -14,14 +14,13 @@
     </div>
     <div class="photo-pick">
       <button class="button ghost" id="webcam">Webcam</button>
+      <label class="button ghost" for="own-photo">Use a photo</label>
+      <input type="file" id="own-photo" accept="image/*" hidden>
       <span id="facestatus"></span>
       <button class="button ghost" id="hold">Hold: original</button>
     </div>
-    <p class="muted small strip-label">Or the site's {{ photos|length }} test photos (faces first):</p>
-    <div class="photo-strip">
-      {% for p in photos|sort(attribute='name')|sort(attribute='face', reverse=True) %}<button data-photo="{{ p.name }}" data-face="{{ 1 if p.face else 0 }}" title="{{ p.name }}"><img src="/photos/{{ p.name }}_thumb.jpg" alt="{{ p.name }}" loading="lazy"></button>{% endfor %}
-    </div>
-    <p class="muted small">Submitted filters are shown on the test photos, so check yours there before you submit.</p>
+    <p class="muted small">Your camera and photos stay on your device. When you submit, the site renders your filter
+      on its {{ photo_count }} test photos for the voting.</p>
   </div>
   <aside class="panel">
     <label class="ctl wide"><span>Title</span><input id="title" maxlength="60" placeholder="Name your filter"></label>

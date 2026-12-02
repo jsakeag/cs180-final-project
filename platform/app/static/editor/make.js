@@ -2,7 +2,7 @@
 // validates it and renders the official previews with Python. This page only previews.
 import {StackRenderer, MODES, DEFAULTS} from './render.js';
 import {loadRegions} from './facemask.js';
-import {Camera} from './camera.js';
+import {Camera, detectFace} from './camera.js';
 import {loadMesh, mesh, newLens, drag as lensDrag, faceScale, lensJSON, lensFrom, isIdentity} from './lens.js';
 
 const MODE_NAMES = {normal: 'Normal', multiply: 'Multiply', screen: 'Screen', overlay: 'Overlay',
@@ -35,10 +35,9 @@ try { renderer = new StackRenderer(canvas); }
 catch (e) { status.textContent = `This browser can't run the editor: ${e.message}`; throw e; }
 
 const state = {title: '', layers: [], lens: null};
-let photo = null, before = false, queued = false;
+let before = false, queued = false;
 let face = null;                 // landmarks of what's shown (webcam or test portrait), or null
 let shown = null;                // the same after the lens (what's on screen)
-const faces = {};                // test photo -> landmarks (precomputed on the server side)
 let camera = null, frame = 0, frozen = false;   // webcam: a render loop runs instead of draw()
 let editing = false, brush = .15, dragging = null, hover = null, mouse = null;
 const lensUndo = [];
@@ -71,19 +70,22 @@ function newLayer(type) {
   return L;
 }
 
-// ---- sources: webcam (default) or the site's test photos ----------------------------------
-async function loadPhoto(name) {
+// ---- sources: the webcam (default) or a photo from your device; both stay in the browser --------
+// (The site's test photos only appear after you submit: the server renders your filter on them.)
+async function loadOwnPhoto(file) {
+  if (!file) return;
   stopCamera();
-  photo = name;
-  if (!(name in faces)) {
-    const hasFace = document.querySelector(`[data-photo="${name}"]`)?.dataset.face === '1';
-    faces[name] = hasFace ? await (await fetch(`/photos/${name}_face.json`)).json() : null;
-  }
+  status.textContent = 'Finding the face…';
   const img = new Image();
-  img.onload = () => { face = faces[name]; renderer.setPhoto(img); draw(); };
-  img.src = `/photos/${name}.jpg`;
-  document.querySelectorAll('.photo-pick button[data-photo]').forEach(b => b.classList.toggle('on', b.dataset.photo === name));
+  img.src = URL.createObjectURL(file);
+  await img.decode();
+  renderer.setPhoto(img);
+  try { face = await detectFace(img); } catch { face = null; }
+  status.textContent = '';
+  $('#facestatus').textContent = face ? '' : 'No face found (face lenses and masks need one)';
+  draw();
 }
+$('#own-photo').onchange = e => { loadOwnPhoto(e.target.files[0]); e.target.value = ''; };
 
 const camBtn = $('#webcam');
 async function startCamera() {
@@ -92,8 +94,7 @@ async function startCamera() {
   try {
     const c = new Camera();
     await c.start();
-    camera = c; frozen = false; photo = null;
-    document.querySelectorAll('.photo-pick button[data-photo]').forEach(b => b.classList.remove('on'));
+    camera = c; frozen = false;
     camBtn.classList.add('on');
     canvas.classList.add('mirror'); overlay.classList.add('mirror');
     status.textContent = '';
@@ -101,9 +102,8 @@ async function startCamera() {
     live();
     return true;
   } catch (e) {
-    status.textContent = e.name === 'NotAllowedError'
-      ? 'Camera access is blocked, so here are the test photos. Allow the camera in your browser to use it.'
-      : `No camera (${e.message}), so here are the test photos.`;
+    status.textContent = (e.name === 'NotAllowedError' ? 'Camera access is blocked. Allow it in your browser, or '
+      : `No camera found (${e.message}). `) + 'Use a photo from your device to preview: it stays on your device.';
     return false;
   } finally { camBtn.disabled = false; }
 }
@@ -116,7 +116,6 @@ function stopCamera() {
   updateLensUI();
 }
 camBtn.onclick = () => (camera ? null : startCamera());
-document.querySelectorAll('.photo-pick button[data-photo]').forEach(b => b.onclick = () => loadPhoto(b.dataset.photo));
 const hold = $('#hold');
 hold.addEventListener('pointerdown', () => { before = true; draw(); });
 ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => hold.addEventListener(e, () => { before = false; draw(); }));
@@ -393,7 +392,7 @@ Promise.all([loadRegions(), loadMesh()]).then(() => fetch('/api/starters')).then
   else load(starters.find(s => s.name === 'film') || {layers: []});
   updateLensUI();
   // The webcam is the default view; the test photos are the fallback (and what the site renders on).
-  if (!(await startCamera())) loadPhoto(document.querySelector('[data-photo]').dataset.photo);
+  await startCamera();                     // if it fails, the status line offers "Use a photo"
 });
 $('#title').oninput = e => { state.title = e.target.value; saveDraft(); };
 $('#clear').onclick = () => { if (confirm('Remove all layers?')) { state.layers = []; rebuild(); } };

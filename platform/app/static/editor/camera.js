@@ -7,6 +7,8 @@ const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/f
 const SMOOTH = .5;
 
 let landmarker = null;
+let lastTs = -1;                 // the landmarker runs in VIDEO mode: timestamps must keep increasing
+function nextTs() { lastTs = Math.max(performance.now(), lastTs + 1); return lastTs; }
 
 async function loadLandmarker() {
   if (landmarker) return landmarker;
@@ -18,8 +20,17 @@ async function loadLandmarker() {
   return landmarker;
 }
 
+// A still photo from the user's device -> 478 landmarks in its pixels, or null. Runs in the browser.
+export async function detectFace(img) {
+  await loadLandmarker();
+  const res = landmarker.detectForVideo(img, nextTs());
+  if (!res.faceLandmarks || !res.faceLandmarks.length) return null;
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  return res.faceLandmarks[0].map(p => [p.x * w, p.y * h]);
+}
+
 export class Camera {
-  constructor() { this.video = null; this.stream = null; this.prev = null; this.lastTs = -1; }
+  constructor() { this.video = null; this.stream = null; this.prev = null; }
 
   async start() {
     const [stream] = await Promise.all([
@@ -41,10 +52,7 @@ export class Camera {
 
   // -> 478 [x, y] landmarks in video pixels, or null
   face() {
-    let ts = performance.now();
-    if (ts <= this.lastTs) ts = this.lastTs + 1;
-    this.lastTs = ts;
-    const res = landmarker.detectForVideo(this.video, ts);
+    const res = landmarker.detectForVideo(this.video, nextTs());
     if (!res.faceLandmarks || !res.faceLandmarks.length) { this.prev = null; return null; }
     const w = this.width, h = this.height;
     let pts = res.faceLandmarks[0].map(p => [p.x * w, p.y * h]);
