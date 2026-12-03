@@ -306,7 +306,7 @@ function drawOverlay() {
   ctx.beginPath();
   for (const [a, b] of mesh().tesselation) { ctx.moveTo(...at(a)); ctx.lineTo(...at(b)); }
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,170,90,.8)';
+  ctx.strokeStyle = 'rgba(196,181,253,.85)';
   ctx.beginPath();
   for (const [a, b] of mesh().contours) { ctx.moveTo(...at(a)); ctx.lineTo(...at(b)); }
   ctx.stroke();
@@ -315,7 +315,7 @@ function drawOverlay() {
   const i = dragging ? dragging.i : hover;
   if (i !== null && i !== undefined) {
     const [x, y] = at(i);
-    ctx.strokeStyle = ctx.fillStyle = '#ff8a3d';
+    ctx.strokeStyle = ctx.fillStyle = '#a78bfa';
     ctx.lineWidth = 2 * s;
     ctx.beginPath(); ctx.arc(x, y, 5 * s, 0, 2 * Math.PI); ctx.fill();
     ctx.beginPath(); ctx.arc(x, y, Math.max(brush * faceScale(shown), 6 * s), 0, 2 * Math.PI); ctx.stroke();
