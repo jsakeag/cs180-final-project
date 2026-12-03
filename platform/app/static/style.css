@@ -7,6 +7,7 @@
   :root { --bg: #161412; --fg: #f1ece6; --muted: #a39b92; --line: #2d2925; --card: #201d1a; --accent: #a78bfa; --accent-fg: #170f33; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }        /* a class's display (.small-btn, .button...) must not show hidden things */
 body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.5; }
 a { color: inherit; }
 main { max-width: 1100px; margin: 0 auto; padding: 1rem 1.25rem 3rem; }

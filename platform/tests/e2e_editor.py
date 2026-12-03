@@ -55,12 +55,33 @@ def main(server):
         pg.set_input_files('#own-photo', str(photos / 'person_02.jpg'))      # "Use a photo": stays in the browser
         pg.wait_for_function("document.getElementById('status').textContent === ''", timeout=90000)
         assert pg.inner_text('#facestatus') == '', 'face not found in own photo'
+        # the face mesh: a preset, a drag, then "Reset the mesh" (and Undo brings it back)
+        assert pg.locator('#mesh-reset').is_hidden()
+        pg.select_option('#lens-preset', 'big_eyes')
+        pg.click('#edit-mesh')
+        x, y = pg.evaluate('''() => {                     // the nose tip on screen (the preview is letterboxed)
+            const c = document.querySelector('#preview'), r = c.getBoundingClientRect(), [px, py] = window.__editor.shown()[1];
+            const s = Math.min(r.width / c.width, r.height / c.height);
+            return [r.left + (r.width - c.width * s) / 2 + (px + .5) * s, r.top + (r.height - c.height * s) / 2 + (py + .5) * s];
+        }''')
+        pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 25, y, steps=5); pg.mouse.up()
+        lens = pg.evaluate('window.__editor.lens()')
+        assert lens['name'] == 'big_eyes' and lens['offsets'], 'drag did not move the mesh'
+        pg.click('#mesh-reset')
+        lens = pg.evaluate('window.__editor.lens()')
+        assert lens['name'] == 'none' and not lens['ops'] and not lens['offsets'] and pg.locator('#mesh-reset').is_hidden()
+        pg.click('#lens-undo')
+        assert pg.evaluate('window.__editor.lens()')['name'] == 'big_eyes' and pg.locator('#mesh-reset').is_visible()
+        pg.click('#mesh-reset'); pg.click('#edit-mesh')
         pg.click('#hold')
         pg.fill('#title', 'e2e filter')
         name = 'e2e ' + secrets.token_hex(2)
         pg.fill('#maker-name', name)
         pg.click('#submit')
-        pg.wait_for_selector('#status a', timeout=60000)
+        try:
+            pg.wait_for_selector('#status a', timeout=60000)
+        except Exception:
+            raise SystemExit('submit failed: ' + pg.inner_text('#status'))
         assert pg.inner_text('#submit') == f'Submit as {name}' and 'token' in pg.inner_text('#status')
         sid = pg.get_attribute('#status a', 'href').rstrip('/').split('/')[-1]
         look = pg.evaluate(f"fetch('/api/filters/{sid}/bundle').then(r => r.json())")['bundle']['look']

@@ -158,6 +158,11 @@ $('#lens-undo').onclick = () => {
   if (u) { Object.assign(state.lens, u); changed(); }
   updateLensUI();
 };
+$('#mesh-reset').onclick = () => {                  // the whole lens: preset and drags
+  lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
+  state.lens = newLens('none');
+  changed(); updateLensUI();
+};
 $('#lens-reset').onclick = () => {
   lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
   state.lens.offsets = new Float32Array(state.lens.offsets.length);
@@ -174,6 +179,7 @@ function updateLensUI() {
   $('#freeze').hidden = !camera;
   $('#freeze').textContent = frozen ? 'Unfreeze' : 'Freeze frame';
   $('#lens-undo').disabled = !lensUndo.length;
+  $('#mesh-reset').hidden = isIdentity(state.lens);
   canvas.classList.toggle('editing', editing);
 }
 
@@ -281,7 +287,7 @@ canvas.addEventListener('pointermove', e => {
 });
 const endDrag = () => {
   if (dragging === 'paint') { painting._b64 = painting._canvas.toDataURL('image/png').split(',')[1]; painting._painted = true; }
-  if (dragging) { dragging = null; strokeUV = null; saveDraft(); }
+  if (dragging) { const lens = dragging !== 'paint'; dragging = null; strokeUV = null; saveDraft(); if (lens) updateLensUI(); }
 };
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
