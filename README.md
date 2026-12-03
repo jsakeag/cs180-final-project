@@ -6,25 +6,30 @@ Photo filters and Snapchat-style face lenses on your webcam.
 
 **Live site:** https://filters.142-93-20-186.sslip.io (Filter of the Day: a daily prompt, a filter editor in
 the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. The editor works on your webcam or
-a photo of your own (neither leaves your device) and has:
+a photo of your own (neither leaves your device), and a new filter starts plain. It has:
 
-- **Top bar** (the page header; ← Filter of the Day goes back to the site): Webcam, **Open Photo**, **Match a Look** (copy the colours and light of a photo you love), undo / redo
-  (⌘Z, ⇧⌘Z), **Compare** (hold it, or Space, to see the original), **Export LUT** and **Save Photo** (the picture
-  with your filter, full size).
-- **Gallery** under the preview: every colour preset, CS180 look and face lens drawn on your own picture; click one
-  to use it.
+- **Top bar** (the page header): **← Filter of the Day** back to the site (today's filters, voting, the archive);
+  Webcam, **Open Photo**, **Match a Look** (copy the colours and light of a photo you love); undo / redo (⌘Z, ⇧⌘Z,
+  or Ctrl+Z, Ctrl+Y); **Compare** (hold it, or hold Space, to see the original); **Export LUT** (the colour as a .cube
+  for Lightroom, Premiere, CapCut, Resolve, ...) and **Save Photo** (the picture with your filter, full size).
+- **Gallery** under the preview: every colour preset (Faded Film, Golden Hour, Moody Teal, ...), CS180 look and face
+  lens (big eyes, slim, smile, alien, ...), drawn on your own picture. Click one to use it; click a look again to
+  remove it.
+- **Panel** on the right, top to bottom:
+  - **Strength:** Overall (the whole colour change) and, when a look is matched, Look amount, Copy light and Copy
+    colors (the matched look only).
+  - **Title** of your filter.
+  - **Face lens:** the lens in use, **Edit the mesh** to drag the face's points yourself (with undo), and **Reset
+    the mesh** to put the face back as it was.
+  - **Colour:** what's matched (with **Remove**), and light, colour, split toning, fade, clarity and texture sliders.
+  - **Layers:** glow, blur, black & white, film grain, vignette, colour wash, gradient, texture image and face paint,
+    each with a blend mode and opacity, and optionally masked to part of the face (lips, eyes, skin, background, ...).
+    **Start from…** has ready-made layer stacks.
 
-- **Face lens:** presets (big eyes, slim, smile, alien, ...) and **Edit the mesh** to drag the face's points
-  yourself (with undo). **Reset the mesh** puts the face back as it was.
-- **Colour:** the CS180 looks, or match the look of any photo; presets (Faded Film, Golden Hour, Moody Teal, ...);
-  light, colour, split toning, fade, clarity and texture sliders. Export LUT makes a .cube for Lightroom, Premiere,
-  CapCut, Resolve and other editors.
-- **Layers:** glow, blur, black & white, film grain, vignette, colour wash, gradient, texture image and face paint,
-  each with a blend mode and opacity, and optionally masked to part of the face (lips, eyes, skin, background, ...).
-
-Submitting sends only the filter (its settings, plus any texture image or face paint). The server renders it on 30 fixed test photos (15 of people, 15 without)
-for 1v1 voting. Each filter's page has **Try it** (open it in the editor), **Download filter** (the whole filter as
-.json) and, if it has a colour look, **Download LUT (.cube)** (fitted to all the test photos).
+Submitting sends only the filter (its settings, plus any texture image or face paint). The server renders it on 30
+fixed test photos (15 of people, 15 without) for 1v1 voting. Each filter's page has **Try it** (open it in the
+editor), **Download filter** (the whole filter as .json) and, if it has a colour look, **Download LUT (.cube)**
+(fitted to all the test photos).
 
 **Code:** `main` has everything; day-to-day work happens on `keagan-filters` and is merged into `main`.
 
@@ -32,7 +37,7 @@ for 1v1 voting. Each filter's page has **Try it** (open it in the editor), **Dow
 |---|---|
 | `filters/` | The Python filter code (colour looks, face lenses, masks, paint, effect layers) and the desktop tools. The server also uses it to render submissions. |
 | `platform/` | The website: FastAPI + SQLite app, the browser editor (`app/static/editor/`), deploy scripts. Plan and decisions: [`platform/PLAN.md`](platform/PLAN.md). |
-| `filter_studio/` | Filter Studio, the desktop photo filter and LUT maker: `python3 filter_studio/filter_studio.py`. On the website its sliders, presets and LUT export are the editor's **Colour** panel. The colour engine is shared: `filters/photofilter.py` in Python, `platform/app/static/editor/look.js` in the browser (the editor reads the looks in `filters/looks/` from `/api/looks`). |
+| `filter_studio/` | Filter Studio, the desktop photo filter and LUT maker: `python3 filter_studio/filter_studio.py`. On the website its presets are the editor's gallery, and its sliders, Match a Look and LUT export are in the editor. The colour engine is shared: `filters/photofilter.py` in Python, `platform/app/static/editor/look.js` in the browser (the editor reads the looks in `filters/looks/` from `/api/looks`). |
 | `notes.md` | Ideas for later. |
 
 **Run the site locally:**
