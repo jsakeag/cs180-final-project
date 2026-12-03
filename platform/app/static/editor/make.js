@@ -1,10 +1,11 @@
-// /make: the effect-stack editor. Builds the same bundle JSON as filters/submit.py; the server
-// validates it and renders the official previews with Python. This page only previews.
+// /make: the filter editor (face lens, colour look, effect layers). Builds the same bundle JSON as
+// filters/submit.py; the server validates it and renders the official previews with Python. This page only previews.
 import {StackRenderer, MODES, DEFAULTS} from './render.js';
 import {loadRegions} from './facemask.js';
 import {Camera, detectFace} from './camera.js';
 import {loadMesh, mesh, newLens, drag as lensDrag, faceScale, lensJSON, lensFrom, isIdentity} from './lens.js';
 import {loadPaint, paintInfo, frameToUV, stroke} from './paint.js';
+import {Colour} from './colour.js';
 
 const MODE_NAMES = {normal: 'Normal', multiply: 'Multiply', screen: 'Screen', overlay: 'Overlay',
   soft_light: 'Soft Light', hard_light: 'Hard Light', color_dodge: 'Color Dodge', color_burn: 'Color Burn',
@@ -56,14 +57,30 @@ function draw() {
 }
 function live() {
   if (!camera || !camera.video) return;
-  if (!frozen) { renderer.setPhoto(camera.video); face = camera.face(); frame++; }
+  if (!frozen) {
+    renderer.setPhoto(camera.video); face = camera.face(); frame++;
+    colourPanel.setSource(camera.video, {force: false});   // refits a matched look about once a second
+  }
   frameOnce();
   $('#facestatus').textContent = face ? '' : 'No face found';
   requestAnimationFrame(live);
 }
 function changed() { saveDraft(); draw(); }
+// The Colour panel (colour.js): its look is drawn by the renderer between the lens and the layers.
+const colourPanel = new Colour({renderer, onChange: save => { if (save) saveDraft(); draw(); }, ensureLayer});
+function ensureLayer(type, params) {          // presets' grain / vignette: update the first such layer or add one
+  let L = state.layers.find(x => x.type === type);
+  if (!L) {
+    if (state.layers.length >= MAX_LAYERS) return;
+    L = newLayer(type);
+    state.layers.push(L);
+  }
+  Object.assign(L, params, {visible: true});
+  rebuild();
+}
 // Read-only hook for the browser tests (tests/e2e_editor.py): where the face mesh is on screen.
-window.__editor = {shown: () => shown, lens: () => state.lens && lensJSON(state.lens)};
+window.__editor = {shown: () => shown, lens: () => state.lens && lensJSON(state.lens),
+                   colour: () => colourPanel, bundle: () => bundle()};
 
 function newLayer(type) {
   const t = TYPES[type];
@@ -82,6 +99,7 @@ async function loadOwnPhoto(file) {
   img.src = URL.createObjectURL(file);
   await img.decode();
   renderer.setPhoto(img);
+  colourPanel.setSource(img);
   try { face = await detectFace(img); } catch { face = null; }
   status.textContent = '';
   $('#facestatus').textContent = face ? '' : 'No face found (face lenses and masks need one)';
@@ -478,7 +496,8 @@ function saveDraft() {
   if (trying) return;                     // trying someone's filter never overwrites your own draft
   try {
     localStorage.setItem(DRAFT, JSON.stringify({title: state.title, layers: state.layers.map(clean(true)),
-                                                lens: state.lens ? lensJSON(state.lens) : null}));
+                                                lens: state.lens ? lensJSON(state.lens) : null,
+                                                colour: colourPanel.toJSON()}));
   }
   catch { /* storage full (big textures): the draft just isn't kept */ }
 }
@@ -489,7 +508,7 @@ function clean(keepImage) {
     return o;
   };
 }
-Promise.all([loadRegions(), loadMesh(), loadPaint()]).then(() => fetch('/api/starters')).then(r => r.json()).then(async starters => {
+Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then(() => fetch('/api/starters')).then(r => r.json()).then(async starters => {
   presetSel.replaceChildren(...Object.entries(PRESET_LABELS).map(([k, v]) => el('option', {value: k}, v)));
   const sel = $('#starter');
   for (const s of starters) sel.append(el('option', {value: s.name}, s.name));
@@ -502,6 +521,7 @@ Promise.all([loadRegions(), loadMesh(), loadPaint()]).then(() => fetch('/api/sta
   if (!(tryId && await loadSubmitted(tryId))) {
     const draft = JSON.parse(localStorage.getItem(DRAFT) || 'null');
     state.lens = draft?.lens ? lensFrom(draft.lens) : newLens('none');
+    colourPanel.fromJSON(draft?.colour);
     if (draft && draft.layers) { state.title = draft.title || ''; $('#title').value = state.title; load(draft); }
     else load(starters.find(s => s.name === 'film') || {layers: []});
   }
@@ -510,6 +530,7 @@ Promise.all([loadRegions(), loadMesh(), loadPaint()]).then(() => fetch('/api/sta
   await startCamera();                     // if it fails, the status line offers "Use a photo"
 });
 $('#title').oninput = e => { state.title = e.target.value; saveDraft(); };
+$('#export-lut').onclick = () => { status.textContent = colourPanel.exportLut(state.title.trim()); };
 $('#clear').onclick = () => { if (confirm('Remove all layers?')) { state.layers = []; rebuild(); } };
 
 // ---- "Try it": someone's submitted filter, without touching your draft -----------------------
@@ -526,9 +547,9 @@ async function loadSubmitted(id) {
   });
   load({layers});
   state.lens = b.lens ? lensFrom(b.lens) : newLens('none');
+  colourPanel.fromBundleLook(b.look);
   state.title = b.title; $('#title').value = b.title;
   $('#try-title').textContent = `“${b.title}” by ${maker}`;
-  $('#try-look').hidden = !b.look;
   $('#try-banner').hidden = false;
   document.body.classList.add('trying');
   return true;
@@ -554,7 +575,7 @@ function bundle() {
     layers.push(o);
   });
   const title = state.title.trim();
-  return {format: 'filter-bundle-1', title, look: null,
+  return {format: 'filter-bundle-1', title, look: colourPanel.bundleLook(),
           lens: isIdentity(state.lens) ? null : lensJSON(state.lens),
           stack: layers.length ? {format: 'layerstack-1', name: title.slice(0, 60) || 'stack', layers} : null, assets};
 }
@@ -563,7 +584,7 @@ const submit = $('#submit');
 if (submit) submit.onclick = async () => {
   const b = bundle();
   if (!b.title) { status.textContent = 'Give your filter a title.'; $('#title').focus(); return; }
-  if (!b.stack && !b.lens) { status.textContent = 'Add a layer or a face lens first.'; return; }
+  if (!b.stack && !b.lens && !b.look) { status.textContent = 'Add a colour look, a layer or a face lens first.'; return; }
   const nameInput = $('#maker-name');
   const name = nameInput ? nameInput.value.trim() : '';
   if (nameInput && name.length < 2) { status.textContent = 'Add your name (shown with your filter).'; nameInput.focus(); return; }

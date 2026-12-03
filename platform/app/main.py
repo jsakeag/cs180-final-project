@@ -303,6 +303,22 @@ def make(request: Request):
     return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, photo_count=len(C.PHOTO_NAMES))
 
 
+@app.get('/api/looks')
+def looks():
+    """The CS180 colour looks (filters/looks/) for the editor's Colour panel, without the reference photo's path."""
+    out = []
+    for p in sorted((C.CODE / 'looks').glob('*.json')):
+        try:
+            f = json.loads(p.read_text())
+        except ValueError:
+            continue
+        if f.get('format') == 'photofilter-1':
+            f.pop('source', None)
+            f['name'] = f.get('name') or p.stem
+            out.append(f)
+    return out
+
+
 @app.get('/api/starters')
 def starters():
     """Starter effect stacks for the editor. Face paint textures are embedded (`_b64`); stacks with texture

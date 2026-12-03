@@ -71,6 +71,14 @@ def test_filter_studio(env):
     assert client.get('/static/editor/look.js').status_code == 200        # the colour engine it imports
 
 
+def test_api_looks(env):
+    client, C, M = env
+    looks = client.get('/api/looks').json()
+    assert looks and all(f['format'] == 'photofilter-1' and 'source' not in f for f in looks)
+    assert 'golden' in {f['name'] for f in looks}
+    assert 'id="look-pick"' in client.get('/make').text
+
+
 def test_join(env):
     client, C, M = env
     assert join(client, 'Ada') is not None                  # no invite code needed

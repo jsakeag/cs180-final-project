@@ -91,6 +91,51 @@ void main() {
   o = vec4(acc / wsum, 1.);
 }`;
 
+// Colour look (look.js / photofilter.py), in three passes like photofilter.render:
+// LOOK: the per-pixel look from a baked 3D table; DETAIL: clarity / texture (local contrast, needs blurs);
+// FINISH: split toning, fade and mix with the photo before the look, then clipped (as bundle.py does).
+const LOOK = `#version 300 es
+precision highp float; precision highp sampler3D; in vec2 uv; out vec4 o;
+uniform sampler2D t; uniform sampler3D lut; uniform float n;
+void main() {
+  vec3 c = clamp(texture(t, uv).rgb, 0., 1.);
+  o = vec4(texture(lut, (c * (n - 1.) + .5) / n).rgb, 1.);
+}`;
+const DETAIL = `#version 300 es
+precision highp float; in vec2 uv; out vec4 o;
+uniform sampler2D a; uniform sampler2D bc; uniform sampler2D bt; uniform float clarity; uniform float fine;
+const vec3 L = vec3(.2126, .7152, .0722);
+void main() {
+  vec3 g = texture(a, uv).rgb;
+  float y = dot(g, L), d = 0.;
+  if (clarity != 0.) d += clarity * (y - dot(texture(bc, uv).rgb, L));
+  if (fine != 0.) d += fine * (y - dot(texture(bt, uv).rgb, L));
+  o = vec4(g + d, 1.);
+}`;
+const FINISH = `#version 300 es
+precision highp float; in vec2 uv; out vec4 o;
+uniform sampler2D x; uniform sampler2D g;
+uniform float shAmt; uniform float hiAmt; uniform vec3 shCol; uniform vec3 hiCol; uniform float fade; uniform float mixAmt;
+const vec3 L = vec3(.2126, .7152, .0722);
+void main() {
+  vec3 base = texture(x, uv).rgb;
+  vec3 y = clamp(texture(g, uv).rgb, 0., 1.);
+  float l = clamp(dot(y, L), 0., 1.);
+  y += shAmt * (1. - l) * (1. - l) * shCol + hiAmt * l * l * hiCol;
+  float f = fade * .3;
+  y = clamp(f + clamp(y, 0., 1.) * (1. - f), 0., 1.);
+  o = vec4(clamp(base + mixAmt * (y - base), 0., 1.), 1.);
+}`;
+
+// A hue in degrees -> a fully saturated colour with its brightness removed (photofilter._hue_rgb)
+function neutralHue(h) {
+  h = (((h % 360) + 360) % 360) / 60;
+  const i = Math.floor(h), f = h - i, q = 1 - f;
+  const c = [[1, f, 0], [q, 1, 0], [0, 1, f], [0, q, 1], [f, 0, 1], [1, 0, q]][i % 6];
+  const l = c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
+  return c.map(v => v - l);
+}
+
 const BLEND = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
 uniform sampler2D base; uniform sampler2D src; uniform sampler2D img;
@@ -195,6 +240,7 @@ export class StackRenderer {
     gl.getExtension('OES_texture_float_linear');
     this.progs = {copy: this.program(COPY), down: this.program(DOWN), blur: this.program(BLUR),
                   blend: this.program(BLEND), warp: this.program(WARP_FS, WARP_VS, ['dst', 'src']),
+                  look: this.program(LOOK), detail: this.program(DETAIL), finish: this.program(FINISH),
                   paint: this.program(PAINT_FS, PAINT_VS, ['pos', 'tuv'])};
     this.warpVao = gl.createVertexArray();
     this.warpBufs = [gl.createBuffer(), gl.createBuffer()];
@@ -214,6 +260,48 @@ export class StackRenderer {
     this.targets = new Map();       // "w x h x slot" -> {tex, fbo}
     this.images = new WeakMap();    // layer image element -> texture
     this.photo = null;
+    this.look = null;               // {stage, tex} (setLook)
+  }
+
+  // The colour look: a stage from look.js's lookStage(), or null for none.
+  setLook(stage) {
+    const gl = this.gl;
+    if (!stage) { this.look = null; return; }
+    if (!this.lutTex) this.lutTex = gl.createTexture();
+    if (!this.look || this.look.stage.table !== stage.table) {
+      gl.bindTexture(gl.TEXTURE_3D, this.lutTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, stage.n, stage.n, stage.n, 0, gl.RGB, gl.FLOAT, stage.table);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                            [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+                            [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_3D, k, v);
+    }
+    this.look = {stage};
+  }
+
+  // cur -> (look, clarity / texture, finish) -> returns the target holding the result ('B' slot).
+  lookPass(cur, w, h) {
+    const gl = this.gl, {stage} = this.look, c = stage.controls;
+    const graded = this.target(w, h, 'L1');
+    gl.useProgram(this.progs.look.p);
+    gl.activeTexture(gl.TEXTURE0);                     // the table on unit 0, the image on unit 1
+    gl.bindTexture(gl.TEXTURE_3D, this.lutTex);
+    gl.uniform1i(this.progs.look.u.lut, 0);
+    this.pass(this.progs.look, graded, {n: stage.n}, {t: cur.tex}, 1);
+    let g = graded;
+    if (c.clarity || c.texture) {
+      const edge = Math.max(w, h), t = {a: graded.tex, bc: graded.tex, bt: graded.tex};
+      if (c.clarity) t.bc = this.blurred(graded.tex, w, h, Math.max(.5, edge * .008), 0, 'clar').tex;
+      if (c.texture) t.bt = this.blurred(graded.tex, w, h, Math.max(.5, edge * .0012), 0, 'fine').tex;
+      g = this.target(w, h, 'L2');
+      this.pass(this.progs.detail, g, {clarity: c.clarity, fine: c.texture}, t);
+    }
+    const out = this.target(w, h, 'B');
+    this.pass(this.progs.finish, out, {shAmt: c.shadow_amt * .35, hiAmt: c.highlight_amt * .35,
+      shCol: neutralHue(c.shadow_hue), hiCol: neutralHue(c.highlight_hue), fade: c.fade, mixAmt: c.mix},
+      {x: cur.tex, g: g.tex});
+    return out;
   }
 
   program(fs, vs = VS, attribs = ['p']) {
@@ -293,12 +381,12 @@ export class StackRenderer {
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
   }
 
-  pass(prog, out, uniforms, textures) {
+  pass(prog, out, uniforms, textures, firstUnit = 0) {
     const gl = this.gl;
     gl.useProgram(prog.p);
     gl.bindFramebuffer(gl.FRAMEBUFFER, out ? out.fbo : null);
     gl.viewport(0, 0, out ? out.w : this.canvas.width, out ? out.h : this.canvas.height);
-    let unit = 0;
+    let unit = firstUnit;
     for (const [name, tex] of Object.entries(textures)) {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -435,6 +523,10 @@ export class StackRenderer {
       const tris = warpTriangles(face, moved);
       if (tris) this.warp(cur, tex, w, h, tris);
       face = moved;
+    }
+    if (!before && this.look) {                          // lens, then look, then layers (as bundle.py)
+      const out = this.lookPass(cur, w, h);
+      [cur, other] = [out, cur];
     }
     if (!before) for (const L of layers) {
       if (L.visible === false || !(L.opacity > 0)) continue;

@@ -114,6 +114,23 @@ code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-si
 .mask { display: grid; gap: .3rem; border-top: 1px dashed var(--line); padding-top: .35rem; margin-top: .1rem; }
 #facestatus { color: var(--accent); font-weight: 600; font-size: .85rem; }
 .lens-panel { border-bottom: 1px solid var(--line); padding-bottom: .6rem; margin-bottom: .4rem; display: grid; gap: .35rem; }
+.colour-panel { border-bottom: 1px solid var(--line); padding-bottom: .6rem; margin-bottom: .4rem; display: grid; gap: .4rem; }
+.colour-panel .panel-head { display: flex; align-items: center; gap: .4rem; }
+.colour-panel .panel-head .spacer { flex: 1; }
+.colour-panel .row { margin: .1rem 0 0; }
+.ctl-group { display: grid; gap: .3rem; }
+.ctl-group[hidden] { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.chips button { font: inherit; font-size: .82rem; padding: .25rem .65rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.chips button:hover { border-color: var(--accent); }
+.chips button.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.colour-panel details { border: 1px solid var(--line); border-radius: 11px; padding: .35rem .65rem; background: var(--bg); }
+.colour-panel details[open] { padding-bottom: .55rem; }
+.colour-panel summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
+.colour-panel summary .changed { color: var(--accent); font-weight: 400; margin-left: .35rem; }
+.colour-panel details .ctl-group { margin-top: .35rem; }
+.ctl output.hue { display: inline-block; width: 1.1rem; height: 1.1rem; border-radius: 50%; justify-self: end; }
 .ctl.wide2 { grid-template-columns: 6.2rem minmax(0, 1fr); }
 .small-btn { padding: .4rem .9rem; font-size: .9rem; }
 .small-btn.on { background: var(--accent); color: var(--accent-fg); box-shadow: none; }

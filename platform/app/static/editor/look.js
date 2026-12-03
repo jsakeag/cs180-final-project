@@ -716,7 +716,18 @@ function fromProjectLook(look) {
   return { settings, stats: look.stats.global, extras: lookExtras(look), name: look.name || 'look' };
 }
 
+/**
+ * The website editor's look stage: the per-pixel look (photofilter.grade_pixels) baked into an n^3 table
+ * (red fastest, values unclipped) for a WebGL 3D texture, plus the controls its clarity / texture and
+ * finish passes need (see render.js). Grain and vignette are not part of it: the editor has layers for those.
+ */
+function lookStage(p, model, n = 33) {
+  const S = makeStages(p, model);
+  return { table: bakeTable(p, model, n, S.look), n, controls: S.controls };
+}
+
 export {
+  lookStage,
   DEFAULTS, SLIDERS, MATCH_SLIDERS, HUE_KEYS, PRESETS, FIT_EDGE,
   hueToRgb, rgbToHex, referenceStats, fitModel, makeGrader, render, cubeText, bakeTable,
   sampleImage, fromProjectLook, lookExtras, toControls, fromControls,
