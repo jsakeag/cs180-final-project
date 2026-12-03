@@ -105,6 +105,10 @@ async def voter_cookie(request: Request, call_next):
     if v is None and not request.url.path.startswith(('/api/', '/static/', '/media/', '/photos/')):
         response.set_cookie('voter', f'{request.state.voter}.{_sign(request.state.voter)}', max_age=365 * 86400,
                             httponly=True, samesite='lax', secure=C.SECURE)
+    if request.url.path.startswith('/static/'):
+        # The editor's scripts and CSS change with every deploy and have no version in their URLs: browsers must
+        # check (a cheap 304 when unchanged), or they mix a new page with an old make.js.
+        response.headers['Cache-Control'] = 'no-cache'
     return response
 
 

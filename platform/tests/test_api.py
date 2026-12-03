@@ -60,6 +60,13 @@ def test_pages(env):
     assert client.get('/day/1999-01-01').status_code == 404
 
 
+def test_static_files_are_revalidated(env):
+    client, C, M = env
+    r = client.get('/static/editor/make.js')
+    assert r.status_code == 200 and r.headers['cache-control'] == 'no-cache' and r.headers.get('etag')
+    assert client.get('/static/editor/make.js', headers={'If-None-Match': r.headers['etag']}).status_code == 304
+
+
 def test_old_studio_links_go_to_the_editor(env):
     client, C, M = env
     assert '/studio' not in client.get('/').text
