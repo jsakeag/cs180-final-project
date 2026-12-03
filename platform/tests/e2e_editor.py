@@ -1,4 +1,5 @@
-"""Click through the web editor in real Chrome (Playwright): edit layers, upload a texture, submit with a name.
+"""Click through the web editor in real Chrome (Playwright): pick a colour look and preset, export a LUT, edit layers,
+upload a texture, submit with a name.
 
     FILTERS_DEV=1 FILTERS_DATA=/tmp/fotd .venv/bin/uvicorn app.main:app --port 8811 &
     FILTERS_DATA=/tmp/fotd .venv/bin/python -m app.admin prompt add $(TZ=America/Los_Angeles date +%F) "Test"
@@ -27,6 +28,19 @@ def main(server):
         pg.evaluate('localStorage.clear()')
         pg.reload()
         pg.wait_for_selector('#layers .layer')
+        # Colour: a CS180 look, a preset (its grain / vignette become layers), a slider, a LUT
+        pg.select_option('#look-pick', 'look:golden')
+        pg.locator('#colour-presets button', has_text='Faded Film').click()
+        pg.locator('#colour-sliders label.ctl', has_text='Fade').locator('input').evaluate(
+            "e => { e.value = 42; e.dispatchEvent(new Event('input', {bubbles: true})); }")
+        assert pg.locator('#layers .layer', has_text='Film grain').count() == 1
+        with pg.expect_download() as dl:
+            pg.click('#export-lut')
+        cube = Path(dl.value.path()).read_text().splitlines()
+        assert 'LUT_3D_SIZE 33' in cube and len([l for l in cube if l[:1].isdigit()]) == 33 ** 3
+        assert 'LUT' in pg.inner_text('#status')
+        colour = pg.evaluate('window.__editor.colour().toJSON()')
+        assert colour['match']['name'] == 'golden' and colour['p']['fade'] == 42
         n = pg.locator('#layers .layer').count()
         pg.select_option('#add', 'gradient')
         pg.select_option('#add', 'image')
@@ -48,9 +62,19 @@ def main(server):
         pg.click('#submit')
         pg.wait_for_selector('#status a', timeout=60000)
         assert pg.inner_text('#submit') == f'Submit as {name}' and 'token' in pg.inner_text('#status')
+        sid = pg.get_attribute('#status a', 'href').rstrip('/').split('/')[-1]
+        look = pg.evaluate(f"fetch('/api/filters/{sid}/bundle').then(r => r.json())")['bundle']['look']
+        assert look['name'] == 'golden' and abs(look['controls']['fade'] - .42) < 1e-6, look
         pg.goto(f'{server}/make')
         pg.wait_for_selector('#layers .layer')
         assert pg.locator('#layers .layer').count() == n + 2, 'draft not restored'
+        assert pg.input_value('#look-pick') == 'look:golden', 'colour not restored'
+        assert pg.evaluate('window.__editor.colour().toJSON()')['p'] == colour['p']
+        pg.goto(f'{server}/make?try={sid}')                  # "Try it": the submitted look comes back
+        pg.wait_for_function("window.__editor && window.__editor.colour().match")
+        tried = pg.evaluate('window.__editor.colour().toJSON()')
+        assert tried['match']['name'] == 'golden' and tried['p']['fade'] == 42, tried['p']
+        assert pg.input_value('#look-pick') == 'look:golden'
         b.close()
     assert not errors, errors
     print('editor e2e: ok')

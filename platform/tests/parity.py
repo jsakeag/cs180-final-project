@@ -1,4 +1,4 @@
-"""Browser vs Python renderer parity: every starter stack on every test photo (grain off).
+"""Browser vs Python renderer parity: every starter stack (grain off), face lens and colour look on every test photo.
 
     FILTERS_DEV=1 .venv/bin/uvicorn app.main:app --port 8811 &      # from platform/
     .venv/bin/python tests/parity.py http://127.0.0.1:8811
@@ -38,11 +38,18 @@ def main(server):
     worst = 0.
     for key, url in sorted(browser.items()):
         name, photo = key.split('/')
+        look = None
+        if isinstance(url, dict):                       # a colour look: {png, look}
+            url, look = url['png'], url['look']
         got = np.asarray(Image.open(io.BytesIO(base64.b64decode(url.split(',')[1]))).convert('RGB'), 'float32')
         img = np.asarray(Image.open(ROOT / 'filters' / 'testphotos' / f'{photo}.jpg').convert('RGB'), 'float32') / 255
         face_file = ROOT / 'filters' / 'testphotos' / f'{photo}_face.npy'
         face = np.load(face_file) if face_file.exists() else None
-        if name.startswith('lens:'):
+        if look is not None:
+            import bundle as Bn
+            want = Bn.Renderer(Bn.validate({'format': Bn.FORMAT, 'title': 'parity', 'look': look}))(img, face)
+            want = np.clip(want, 0, 1) * 255
+        elif name.startswith('lens:'):
             import facemesh as fm
             lens = fm.new_lens(name[5:], fm.PRESETS[name[5:]])
             want = np.clip(fm.warp(np.ascontiguousarray(img), face, fm.apply_lens(face, lens)), 0, 1) * 255
@@ -56,7 +63,7 @@ def main(server):
         d = np.abs(got - want)
         mean, p99 = float(d.mean()), float(np.percentile(d, 99))
         worst = max(worst, mean)
-        print(f'{key:24s} mean {mean:5.2f}  p99 {p99:6.2f}' + ('   <-- over' if mean > MEAN_MAX else ''))
+        print(f'{key:30s} mean {mean:5.2f}  p99 {p99:6.2f}' + ('   <-- over' if mean > MEAN_MAX else ''))
     print(f'worst mean {worst:.2f} (threshold {MEAN_MAX})')
     return 1 if worst > MEAN_MAX else 0
 

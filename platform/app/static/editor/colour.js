@@ -7,7 +7,9 @@ import * as Look from './look.js';
 const SKIP = new Set(['grain', 'vignette']);           // the editor has layers for these (presets add them)
 const KEYS = Object.keys(Look.DEFAULTS).filter(k => !SKIP.has(k));
 const MATCH_KEYS = Look.MATCH_SLIDERS.map(s => s[0]);
-const TABLE = 33;                                       // look table size (33^3, as a .cube LUT)
+const TABLE = 33;                                       // look table size while editing (33^3, as a .cube LUT)
+const FINE_TABLE = 65;                                  // ...and once the sliders stop (sharp looks need it)
+const FINE_MS = 150;
 const REFIT_MS = 1000;                                  // webcam: refit the look to the picture this often
 const SECTIONS = Look.SLIDERS
   .filter(([name]) => name !== 'Overall')
@@ -93,9 +95,20 @@ export class Colour {
   }
 
   // Re-bake the look for the renderer, then redraw.
+  // A 33^3 table bakes in ~10 ms, so it follows the sliders; a 65^3 one (~60 ms) replaces it once they stop, except
+  // on the webcam, which refits every second.
   update(save = true) {
-    this.renderer.setLook(this.neutral ? null : Look.lookStage(this.params(), this.fitted(), TABLE));
+    clearTimeout(this.fineTimer);
+    const stage = this.neutral ? null : Look.lookStage(this.params(), this.fitted(), TABLE);
+    this.renderer.setLook(stage);
     this.onChange(save);
+    if (stage && !(this.source instanceof HTMLVideoElement)) this.fineTimer = setTimeout(() => this.refine(), FINE_MS);
+  }
+  refine() {
+    clearTimeout(this.fineTimer);
+    if (this.neutral) return;
+    this.renderer.setLook(Look.lookStage(this.params(), this.fitted(), FINE_TABLE));
+    this.onChange(false);
   }
 
   // ---- panel -----------------------------------------------------------------------------------

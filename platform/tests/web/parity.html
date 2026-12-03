@@ -1,12 +1,14 @@
 <!doctype html><meta charset="utf-8"><title>parity</title>
 <canvas id="c"></canvas><pre id="out">pending</pre>
 <script type="module">
-// Renders every starter stack (grain off: it's random) on every test photo, with face landmarks on the portraits, with the browser renderer,
+// Renders every starter stack (grain off: it's random) and every colour look on every test photo, with face landmarks on the portraits, with the browser renderer,
 // and writes PNG data URLs into #out for tests/parity.py to compare against the Python renderer.
 import {StackRenderer} from '/static/editor/render.js';
 import {loadRegions} from '/static/editor/facemask.js';
 import {loadMesh, newLens, PRESET_NAMES} from '/static/editor/lens.js';
 import {loadPaint} from '/static/editor/paint.js';
+import {Colour} from '/static/editor/colour.js';
+import * as Look from '/static/editor/look.js';
 await loadRegions();
 await loadMesh();
 await loadPaint();
@@ -20,6 +22,14 @@ for (const s of starters) for (const L of s.layers) if (L.type === 'paint') {   
 }
 const r = new StackRenderer(document.getElementById('c'));
 const out = {};
+// Colour looks: the editor's Colour panel (its UI skipped) fits each case to the photo; the case's bundle look goes
+// with the PNG so parity.py can render the same look with bundle.py.
+const looks = await (await fetch('/api/looks')).json();
+const TUNED = {exposure: 20, contrast: 30, warmth: 25, tint: 15, vibrance: 30, shadow_amt: 35, highlight_amt: 25,
+               fade: 20, clarity: 40, texture: 30, strength: 90};
+const SLIDERS = {exposure: -15, saturation: -30, warmth: -20, shadow_hue: 210, shadow_amt: 40, fade: 30, clarity: 25};
+const lookCases = [...looks.map(l => [l.name, l, {}]), ['golden+tuned', looks.find(l => l.name === 'golden'), TUNED],
+                   ['sliders', null, SLIDERS]];
 for (const p of photos) {
   const img = new Image();
   await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = `/photos/${p}.jpg`; });
@@ -29,6 +39,18 @@ for (const p of photos) {
     r.render(s.layers.filter(L => L.type !== 'grain'), {face});
     out[`${s.name}/${p}`] = document.getElementById('c').toDataURL('image/png');
   }
+  for (const [name, look, params] of lookCases) {
+    const c = new Colour({renderer: r, onChange() {}, ensureLayer() {}});
+    c.looks = looks;
+    c.source = img;
+    if (look) { c.match = {name: look.name, kind: 'look', stats: look.stats.global}; c.extras = Look.lookExtras(look); }
+    Object.assign(c.p, params);
+    c.refit(false);
+    c.refine();                         // the settled preview (65^3 table)
+    r.render([], {face});
+    out[`look:${name}/${p}`] = {png: document.getElementById('c').toDataURL('image/png'), look: c.bundleLook()};
+  }
+  r.setLook(null);
   if (face) for (const name of PRESET_NAMES()) {
     if (name === 'none') continue;
     r.render([], {face, lens: newLens(name)});

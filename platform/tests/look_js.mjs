@@ -22,4 +22,13 @@ if (job.render) {
 if (job.look) out.look = E.fromProjectLook(job.look);
 if (job.settings) out.settings = { DEFAULTS: E.DEFAULTS, PRESETS: E.PRESETS, SLIDERS: E.SLIDERS,
                                    MATCH_SLIDERS: E.MATCH_SLIDERS };
+if (job.panel) {           // the editor's Colour panel (no UI): the bundle looks it would submit
+  const { Colour } = await import(new URL('../app/static/editor/colour.js', import.meta.url));
+  out.panel = job.panel.map(({ look, params }) => {
+    const c = new Colour({ renderer: { setLook() {} }, onChange() {}, ensureLayer() {} });
+    if (look) { c.match = { name: look.name, kind: 'look', stats: look.stats.global }; c.extras = E.lookExtras(look); }
+    Object.assign(c.p, params || {});
+    return c.bundleLook();
+  });
+}
 process.stdout.write(JSON.stringify(out));

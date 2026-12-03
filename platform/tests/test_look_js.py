@@ -100,3 +100,22 @@ def test_reads_a_look_file():
     for k, v in look['controls'].items():
         assert np.allclose(back[k], v), k
     assert js['extras']['hsl'] == EXTRAS['hsl']
+
+
+def test_colour_panel_bundle_looks_are_valid():
+    """What the Colour panel submits passes bundle.py and renders as meant: a CS180 look is matched with its zones
+    and HSL; sliders alone turn matching off; untouched sliders submit no look."""
+    import bundle as B
+    golden = json.loads((ROOT / 'filters' / 'looks' / 'golden.json').read_text())
+    golden['controls']['zones'], golden['hsl'] = EXTRAS['zones'], EXTRAS['hsl']     # as make_filter.py can save
+    sliders = dict(exposure=-15, warmth=-20, shadow_hue=210, shadow_amt=40, fade=30)
+    looks = run_js({'panel': [{'look': golden}, {'params': sliders}, {}]})['panel']
+    matched, plain, none = looks
+    assert none is None
+    for look in (matched, plain):
+        b = B.validate({'format': B.FORMAT, 'title': 't', 'look': look})
+        assert np.isfinite(B.Renderer(b)(photo().astype("float32") / 255)).all()
+    assert matched['controls']['strength'] == pytest.approx(golden['controls'].get('strength', .85))
+    assert matched['hsl'] == golden['hsl'] and matched['controls']['zones'] == golden['controls']['zones']
+    assert plain['controls']['strength'] == 0
+    assert plain['controls']['fade'] == pytest.approx(.3) and plain['controls']['shadow_amt'] == pytest.approx(.4)
