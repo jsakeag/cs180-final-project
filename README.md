@@ -13,7 +13,7 @@ the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**.
 |---|---|
 | `filters/` | The Python filter code (colour looks, face lenses, masks, paint, effect layers) and the desktop tools. The server also uses it to render submissions. |
 | `platform/` | The website: FastAPI + SQLite app, the browser editor (`app/static/editor/`), deploy scripts. Plan and decisions: [`platform/PLAN.md`](platform/PLAN.md). |
-| `filter_studio/` | Filter Studio: a beginner photo filter and LUT maker (web: open `index.html`; desktop: `python3 filter_studio/filter_studio.py`). Matches looks with `filters/photofilter.py`. After changing `filters/looks/`, run `python3 filter_studio/build_looks.py` to update the web app's built-in looks. |
+| `filter_studio/` | Filter Studio: a beginner photo filter and LUT maker (web: `/studio/` on the site, or the local site below; desktop: `python3 filter_studio/filter_studio.py`). Its colour engine is shared: `filters/photofilter.py` in Python, `platform/app/static/editor/look.js` in the browser. After changing `filters/looks/`, run `python3 filter_studio/build_looks.py` to update the web app's built-in looks. |
 | `notes.md` | Ideas for later. |
 
 **Run the site locally:**

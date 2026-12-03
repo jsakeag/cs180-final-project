@@ -1,4 +1,4 @@
-/* Filter Studio — the web app (user interface). The math lives in engine.js. */
+/* Filter Studio — the web app (user interface). The math lives in the website editor's look.js. */
 (function () {
   'use strict';
 
@@ -289,7 +289,7 @@
     return { stats: LOOKS[name].stats, extras: LOOKS[name].extras || null, name, kind: 'look', thumbURL: null };
   }
 
-  /** A fitted model plus a look's extras, as engine.js takes them (extras work even before a fit). */
+  /** A fitted model plus a look's extras, as look.js takes them (extras work even before a fit). */
   function withExtras(model, extras) {
     if (!extras) return model || null;
     return Object.assign({}, model || {}, { extras });

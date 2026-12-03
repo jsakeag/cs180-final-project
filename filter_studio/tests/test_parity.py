@@ -1,6 +1,6 @@
-"""Filter Studio renders like filters/photofilter.py, and the web app (engine.js) like the desktop app.
-
-The JS checks run engine.js in Node (skipped if node isn't installed).
+"""The desktop Filter Studio renders like filters/photofilter.py, and has the same sliders, presets and look
+loading as the website editor's colour engine (platform/app/static/editor/look.js, run in Node; skipped if node
+isn't installed). look.js itself is checked against photofilter.py in platform/tests/test_look_js.py.
 """
 import json
 import shutil
@@ -49,14 +49,9 @@ def studio_params(**extra):
 
 
 def run_js(job):
-    res = subprocess.run([NODE, str(HERE / 'parity.js')], input=json.dumps(job), capture_output=True,
+    res = subprocess.run([NODE, str(HERE / 'parity.mjs')], input=json.dumps(job), capture_output=True,
                          text=True, check=True)
     return json.loads(res.stdout)
-
-
-def model_json(model):
-    return {'light': np.asarray(model['light']).tolist(), 'rgb': np.asarray(model['rgb']).tolist(),
-            'zones': np.asarray(model['zones']).tolist()}
 
 
 # ------------------------------------------------------------------ Python vs photofilter
@@ -81,46 +76,6 @@ def test_controls_round_trip():
 
 
 # ------------------------------------------------------------------------ JS vs Python
-
-@needs_node
-def test_js_fit_matches_photofilter():
-    _, _, stats, _ = studio_params()
-    img = photo()
-    rgba = np.concatenate([img, np.full(img.shape[:2] + (1,), 255, np.uint8)], -1)
-    js = run_js({'fit': True, 'rgba': rgba.ravel().tolist(), 'stats': stats})['fit']
-    py = fs.Matcher().fit(img.astype(np.float32) / 255, stats)
-    assert np.allclose(js['light'], py['light'], atol=1e-4)
-    assert np.allclose(js['rgb'], py['rgb'], atol=1e-4)
-    assert np.allclose(js['zones'], py['zones'], atol=1e-4)
-
-
-@needs_node
-def test_js_grade_matches_python():
-    _, settings, stats, extras = studio_params(fade=20, shadow_amt=30, highlight_amt=25, strength=80)
-    model = fs.Matcher().fit(photo().astype(np.float32) / 255, stats)
-    grid = np.random.default_rng(1).random((2000, 3)).astype(np.float32)
-    js = run_js({'grid': grid.tolist(), 'params': settings, 'model': model_json(model), 'extras': extras})
-    assert np.abs(np.asarray(js['grid']) - fs.grade(grid, settings, (model, extras))).max() < 5e-4
-
-
-@needs_node
-def test_js_render_matches_python():
-    """Whole photo, including clarity / fine detail and the vignette (grain is drawn differently)."""
-    _, settings, stats, extras = studio_params(fade=10, shadow_amt=20, vignette=40)
-    img = photo()
-    model = fs.Matcher().fit(img.astype(np.float32) / 255, stats)
-    rgba = np.concatenate([img, np.full(img.shape[:2] + (1,), 255, np.uint8)], -1)
-    js = run_js({'render': True, 'rgba': rgba.ravel().tolist(), 'w': img.shape[1], 'h': img.shape[0],
-                 'params': settings, 'model': model_json(model), 'extras': extras})
-    py = fs.render(img, settings, (model, extras)).astype(int)
-    exact = np.asarray(js['exact']).reshape(rgba.shape)[..., :3]
-    fast = np.asarray(js['fast']).reshape(rgba.shape)[..., :3]
-    assert np.abs(exact - py).max() <= 1
-    # The live preview uses a 49^3 table: off by a level or two where a curve bends sharply
-    # (saved photos and LUTs use the exact path).
-    d = np.abs(fast - py)
-    assert np.percentile(d, 99) <= 2 and d.max() <= 6
-
 
 @needs_node
 def test_js_reads_looks_like_python():

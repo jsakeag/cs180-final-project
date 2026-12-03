@@ -66,8 +66,9 @@ def test_filter_studio(env):
     assert client.get('/studio', follow_redirects=False).headers['location'] == '/studio/'
     r = client.get('/studio/')
     assert r.status_code == 200 and 'Filter Studio' in r.text and 'voter' not in r.cookies
-    for f in ['engine.js', 'app.js', 'looks.js', 'style.css']:
+    for f in ['app.js', 'looks.js', 'style.css']:
         assert client.get(f'/studio/{f}').status_code == 200, f
+    assert client.get('/static/editor/look.js').status_code == 200        # the colour engine it imports
 
 
 def test_join(env):

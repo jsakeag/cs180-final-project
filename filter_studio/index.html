@@ -93,8 +93,13 @@
   <input type="file" id="refInput" accept="image/*" hidden>
   <input type="file" id="recipeInput" accept=".json,application/json" hidden>
 
-  <script src="engine.js"></script>
-  <script src="looks.js"></script>
-  <script src="app.js"></script>
+  <!-- The colour engine is the website editor's (platform/app/static/editor/look.js), so this page runs
+       from the website (/studio/), not from a file. -->
+  <script type="module">
+    import * as FilterEngine from '/static/editor/look.js';
+    window.FilterEngine = FilterEngine;
+    await import('./looks.js');
+    await import('./app.js');
+  </script>
 </body>
 </html>
