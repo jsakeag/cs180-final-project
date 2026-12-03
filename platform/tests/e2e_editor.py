@@ -30,7 +30,7 @@ def main(server):
         pg.wait_for_function('window.__editor && window.__editor.cameraTried')   # headless: no camera (its message is out of the way)
         assert pg.locator('#layers .layer').count() == 0, 'a new draft starts with no layers'
         # Colour: a CS180 look, a preset (its grain / vignette become layers), a slider, a LUT
-        pg.select_option('#look-pick', 'look:golden')
+        pg.locator('#look-strip .tile', has_text='golden').click()                 # a CS180 look from the gallery
         pg.locator('#preset-strip .tile', has_text='Faded Film').click()            # the gallery under the preview
         pg.locator('#colour-sliders label.ctl', has_text='Fade').locator('input').evaluate(
             "e => { e.value = 42; e.dispatchEvent(new Event('input', {bubbles: true})); }")
@@ -66,7 +66,8 @@ def main(server):
         assert pg.evaluate('window.__editor.lens()')['name'] == 'none'
         # the face mesh: a preset, a drag, then "Reset the mesh" (and Undo brings it back)
         assert pg.locator('#mesh-reset').is_hidden()
-        pg.select_option('#lens-preset', 'big_eyes')
+        pg.locator('#lens-strip .tile', has_text='Big eyes').click()
+        assert pg.inner_text('#lens-name') == 'Big eyes'
         pg.click('#edit-mesh')
         x, y = pg.evaluate('''() => {                     // the nose tip on screen (the preview is letterboxed)
             const c = document.querySelector('#preview'), r = c.getBoundingClientRect(), [px, py] = window.__editor.shown()[1];
@@ -94,6 +95,10 @@ def main(server):
             pg.click('#match-look')
         fc.value.set_files(str(photos / 'parrots.jpg')); pg.wait_for_timeout(800)
         assert pg.evaluate('window.__editor.colour().toJSON().match.kind') == 'photo'
+        pg.click('#look-remove')                                     # the note's Remove button
+        assert pg.evaluate('window.__editor.colour().toJSON().match') is None and pg.locator('#look-note').is_hidden()
+        pg.click('#undo')
+        assert pg.evaluate('window.__editor.colour().toJSON().match.kind') == 'photo', 'undo did not bring back the match'
         pg.click('#undo')
         assert pg.evaluate('window.__editor.colour().toJSON()') == colour, 'undo did not bring back the golden look'
         # Compare (hold Space), Save Photo (full size)
@@ -119,13 +124,13 @@ def main(server):
         pg.goto(f'{server}/make')
         pg.wait_for_function('window.__editor && window.__editor.ready()')
         assert pg.locator('#layers .layer').count() == n + 2, 'draft not restored'
-        assert pg.input_value('#look-pick') == 'look:golden', 'colour not restored'
+        assert 'on' in pg.get_attribute('#look-strip .tile:has-text("golden")', 'class'), 'colour not restored'
         assert pg.evaluate('window.__editor.colour().toJSON()')['p'] == colour['p']
         pg.goto(f'{server}/make?try={sid}')                  # "Try it": the submitted look comes back
         pg.wait_for_function("window.__editor && window.__editor.colour().match")
         tried = pg.evaluate('window.__editor.colour().toJSON()')
         assert tried['match']['name'] == 'golden' and tried['p']['fade'] == 42, tried['p']
-        assert pg.input_value('#look-pick') == 'look:golden'
+        assert 'on' in pg.get_attribute('#look-strip .tile:has-text("golden")', 'class') and 'golden' in pg.inner_text('#look-note')
         b.close()
     assert not errors, errors
     print('editor e2e: ok')

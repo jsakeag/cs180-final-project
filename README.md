@@ -8,9 +8,11 @@ Photo filters and Snapchat-style face lenses on your webcam.
 the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. The editor works on your webcam or
 a photo of your own (neither leaves your device) and has:
 
-- **Top bar:** Webcam, **Open Photo**, **Match a Look** (copy the colours and light of a photo you love), undo / redo
+- **Top bar** (the page header; ← Filter of the Day goes back to the site): Webcam, **Open Photo**, **Match a Look** (copy the colours and light of a photo you love), undo / redo
   (⌘Z, ⇧⌘Z), **Compare** (hold it, or Space, to see the original), **Export LUT** and **Save Photo** (the picture
   with your filter, full size).
+- **Gallery** under the preview: every colour preset, CS180 look and face lens drawn on your own picture; click one
+  to use it.
 
 - **Face lens:** presets (big eyes, slim, smile, alien, ...) and **Edit the mesh** to drag the face's points
   yourself (with undo). **Reset the mesh** puts the face back as it was.

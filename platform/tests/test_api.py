@@ -81,7 +81,7 @@ def test_api_looks(env):
     looks = client.get('/api/looks').json()
     assert looks and all(f['format'] == 'photofilter-1' and 'source' not in f for f in looks)
     assert 'golden' in {f['name'] for f in looks}
-    assert 'id="look-pick"' in client.get('/make').text
+    assert 'id="look-strip"' in client.get('/make').text
 
 
 def test_join(env):

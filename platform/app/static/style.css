@@ -153,6 +153,10 @@ body.trying #submit, body.trying #name-row { display: none; }
 
 /* editor top bar (as Filter Studio's) */
 .toolbar { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 0 0 .9rem; }
+/* on /make the site header is the editor's top bar: back to the site on the left, the tools across */
+.editor-top { flex-wrap: wrap; gap: .5rem 1rem; }
+.editor-top .toolbar { flex: 1; margin: 0; }
+.editor-top .back { white-space: nowrap; align-self: flex-start; padding: .55rem 0; }
 .toolbar label.button { cursor: pointer; }
 .toolbar .spacer { flex: 1; }
 .toolbar .tools { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-left: auto; }
@@ -179,3 +183,6 @@ body.trying #submit, body.trying #name-row { display: none; }
 .tile.on span { color: var(--fg); font-weight: 600; }
 .tile:disabled { cursor: default; opacity: .45; }
 .strength-panel { padding-bottom: .6rem; margin-bottom: .6rem; border-bottom: 1px solid var(--line); }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); font-weight: 600; cursor: pointer;
+            text-decoration: underline; }
+.lens-panel .panel-head { display: flex; align-items: baseline; gap: .5rem; margin-bottom: .4rem; }

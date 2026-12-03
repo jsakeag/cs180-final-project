@@ -1,16 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Make a filter · Filter of the Day{% endblock %}
-{% block main %}
-<section class="prompt compact">
-  <p class="day">{% if prompt %}Today · {{ today }}{% else %}No prompt today{% endif %}</p>
-  <h1>{{ prompt or 'Make a filter' }}</h1>
-
-</section>
-<div id="try-banner" class="try-banner" hidden>
-  <div><strong>Trying <span id="try-title"></span></strong> on your face. Your own filter is safe.</div>
-  <div class="actions"><a class="button ghost" href="/make">Back to my filter</a>
-    <button class="button" id="try-copy">Edit a copy</button></div>
-</div>
+{% block header %}
+<header class="top editor-top">
+  <a class="brand back" href="/" title="Back to Filter of the Day: today's filters, voting and the archive">← Filter of the Day</a>
 <div class="toolbar" role="toolbar" aria-label="Editor">
   <button class="button ghost" id="webcam">Webcam</button>
   <label class="button ghost" for="own-photo">Open Photo</label>
@@ -26,6 +18,19 @@
     title="Download the colour part as a .cube LUT for Lightroom, Premiere, CapCut, Resolve…">Export LUT</button>
   <button class="button" id="save-photo" title="Download the picture with your filter, full size">Save Photo</button>
   </div>
+</div>
+</header>
+{% endblock %}
+{% block main %}
+<section class="prompt compact">
+  <p class="day">{% if prompt %}Today · {{ today }}{% else %}No prompt today{% endif %}</p>
+  <h1>{{ prompt or 'Make a filter' }}</h1>
+
+</section>
+<div id="try-banner" class="try-banner" hidden>
+  <div><strong>Trying <span id="try-title"></span></strong> on your face. Your own filter is safe.</div>
+  <div class="actions"><a class="button ghost" href="/make">Back to my filter</a>
+    <button class="button" id="try-copy">Edit a copy</button></div>
 </div>
 <div class="editor">
   <div class="stage">
@@ -52,7 +57,7 @@
     </section>
     <label class="ctl wide"><span>Title</span><input id="title" maxlength="60" placeholder="Name your filter"></label>
     <section class="lens-panel">
-      <label class="ctl wide2"><span>Face lens</span><select id="lens-preset"></select></label>
+      <div class="panel-head"><strong>Face lens</strong><span id="lens-name" class="muted small"></span></div>
       <div class="row">
         <button class="button ghost small-btn" id="edit-mesh">Edit the mesh</button>
         <button class="button ghost small-btn" id="mesh-reset" hidden
@@ -68,7 +73,6 @@
     <section class="colour-panel">
       <div class="panel-head"><strong>Colour</strong><span class="spacer"></span>
         <button class="icon wide-icon" id="colour-reset" title="Back to no colour change">Reset</button></div>
-      <label class="ctl wide2"><span>Look</span><select id="look-pick"></select></label>
       <input type="file" id="look-photo" accept="image/*" hidden>
       <p id="look-note" class="muted small" hidden></p>
       <div id="colour-sliders"></div>

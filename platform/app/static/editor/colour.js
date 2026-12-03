@@ -114,8 +114,7 @@ export class Colour {
   // ---- panel -----------------------------------------------------------------------------------
   build() {
     const $ = s => document.querySelector(s);
-    this.ui.pick = $('#look-pick');
-    this.ui.pick.onchange = () => this.pick(this.ui.pick.value);
+    this.ui.built = true;
     $('#look-photo').onchange = e => { this.copyPhoto(e.target.files[0]); e.target.value = ''; };
     $('#colour-reset').onclick = () => { this.fromJSON(null); this.update(); };
     const ms = $('#match-sliders');
@@ -159,25 +158,19 @@ export class Colour {
     }
   }
   sync() {
-    if (!this.ui.pick) return;
+    if (!this.ui.built) return;
     for (const k of KEYS) this.syncRow(k);
     this.syncMarks();
+    // What's matched (a CS180 look from the gallery, or a photo from Match a Look), with a way to remove it.
     const m = this.match;
-    const opts = [el('option', {value: ''}, 'None')];
-    if (this.looks.length) {
-      opts.push(el('optgroup', {label: 'CS180 looks'},
-        ...this.looks.map(l => el('option', {value: `look:${l.name}`}, l.name))));
-    }
-    if (m && m.kind === 'photo') opts.push(el('option', {value: 'current'}, `Photo: ${m.name}`));
-    opts.push(el('option', {value: 'photo'}, 'Match a Look: pick a photo…'));
-    this.ui.pick.replaceChildren(...opts);
-    this.ui.pick.value = !m ? '' : m.kind === 'look' ? `look:${m.name}` : 'current';
     document.querySelector('#match-sliders').hidden = !m;
     const note = document.querySelector('#look-note');
     note.hidden = !m;
-    note.textContent = !m ? '' : m.kind === 'photo'
-      ? `Matching the look of “${m.name}”. Adjust Look amount, Copy light and Copy colors to taste. Only its colour statistics are kept: the photo isn’t uploaded.`
-      : `The CS180 “${m.name}” look, fitted to the picture you’re editing.`;
+    note.replaceChildren(...(!m ? [] : [
+      m.kind === 'photo'
+        ? `Matching the look of “${m.name}”. Adjust Look amount, Copy light and Copy colors to taste. Only its colour statistics are kept: the photo isn’t uploaded. `
+        : `The CS180 “${m.name}” look, fitted to the picture you’re editing. `,
+      el('button', {type: 'button', className: 'link-btn', id: 'look-remove', onclick: () => this.pick('')}, 'Remove')]));
   }
 
   pick(v) {

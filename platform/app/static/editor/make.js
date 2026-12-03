@@ -165,11 +165,10 @@ document.addEventListener('keyup', e => { if (e.code === 'Space' && !typing(e.ta
 // ---- face lens: presets + dragging the mesh -----------------------------------------------
 const PRESET_LABELS = {none: 'None', big_eyes: 'Big eyes', slim: 'Slim', smile: 'Smile', tiny_mouth: 'Tiny mouth',
   alien: 'Alien', long_face: 'Long face'};
-const presetSel = $('#lens-preset');
-presetSel.onchange = () => {
+function setLensPreset(name) {                     // from the gallery's face lens tiles
   lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
   const keep = state.lens.offsets;
-  state.lens = newLens(presetSel.value);
+  state.lens = newLens(name);
   state.lens.offsets = keep;                       // your own drags stay; the preset's moves change
   changed(); updateLensUI();
 };
@@ -194,7 +193,8 @@ $('#brush').oninput = e => { brush = parseFloat(e.target.value); $('#brush-out')
 
 function updateLensUI() {
   if (!state.lens) return;
-  presetSel.value = state.lens.name in PRESET_LABELS ? state.lens.name : 'none';
+  $('#lens-name').textContent = (PRESET_LABELS[state.lens.name] || 'Custom') +
+    (state.lens.offsets.some(v => v !== 0) ? ' · edited' : '');
   $('#edit-mesh').classList.toggle('on', editing);
   $('#edit-mesh').textContent = editing ? 'Done editing' : 'Edit the mesh';
   $('#mesh-tools').hidden = !editing;
@@ -603,9 +603,8 @@ function download(blob, file) {
 }
 
 Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then(() => fetch('/api/starters')).then(r => r.json()).then(async starters => {
-  presetSel.replaceChildren(...Object.entries(PRESET_LABELS).map(([k, v]) => el('option', {value: k}, v)));
   gallery = new Gallery({colour: colourPanel, lenses: PRESET_LABELS, lensName: () => state.lens?.name,
-                         onLens: name => { presetSel.value = name; presetSel.onchange(); }});
+                         onLens: setLensPreset});
   gallery.build();
   const sel = $('#starter');
   for (const s of starters) sel.append(el('option', {value: s.name}, s.name));
