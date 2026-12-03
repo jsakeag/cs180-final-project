@@ -44,6 +44,12 @@ app.mount('/static', StaticFiles(directory=C.HERE / 'static'), name='static')
 C.SUBS.mkdir(parents=True, exist_ok=True)
 app.mount('/media', StaticFiles(directory=C.SUBS), name='media')
 app.mount('/photos', StaticFiles(directory=C.PHOTOS), name='photos')
+if C.STUDIO.is_dir():                         # Filter Studio: static, runs in the browser (photos stay on the device)
+    app.mount('/studio', StaticFiles(directory=C.STUDIO, html=True), name='studio')
+
+    @app.get('/studio', include_in_schema=False)
+    def studio_slash():
+        return RedirectResponse('/studio/', status_code=301)
 if os.environ.get('FILTERS_DEV') == '1':      # test pages (tests/parity.py); never in production
     app.mount('/test', StaticFiles(directory=C.HERE.parent / 'tests' / 'web'), name='test')
 
@@ -93,7 +99,7 @@ async def voter_cookie(request: Request, call_next):
     v = voter_id(request)
     request.state.voter = v or secrets.token_hex(12)
     response = await call_next(request)
-    if v is None and not request.url.path.startswith(('/api/', '/static/', '/media/', '/photos/')):
+    if v is None and not request.url.path.startswith(('/api/', '/static/', '/media/', '/photos/', '/studio')):
         response.set_cookie('voter', f'{request.state.voter}.{_sign(request.state.voter)}', max_age=365 * 86400,
                             httponly=True, samesite='lax', secure=C.SECURE)
     return response

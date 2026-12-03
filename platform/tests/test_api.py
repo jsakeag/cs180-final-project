@@ -60,6 +60,16 @@ def test_pages(env):
     assert client.get('/day/1999-01-01').status_code == 404
 
 
+def test_filter_studio(env):
+    client, C, M = env
+    assert 'href="/studio/"' in client.get('/').text
+    assert client.get('/studio', follow_redirects=False).headers['location'] == '/studio/'
+    r = client.get('/studio/')
+    assert r.status_code == 200 and 'Filter Studio' in r.text and 'voter' not in r.cookies
+    for f in ['engine.js', 'app.js', 'looks.js', 'style.css']:
+        assert client.get(f'/studio/{f}').status_code == 200, f
+
+
 def test_join(env):
     client, C, M = env
     assert join(client, 'Ada') is not None                  # no invite code needed
