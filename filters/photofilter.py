@@ -383,8 +383,38 @@ def apply_model(x, model, tone=1, color=1):
     return base + color * (.65 * delta + .35 * offsets)
 
 
+def rgb_to_hsv(rgb):
+    """float RGB in [0, 1] (..., 3) -> HSV in [0, 1]; same results as matplotlib.colors.rgb_to_hsv
+    (the server has no matplotlib)."""
+    rgb = np.asarray(rgb, dtype=np.promote_types(np.asarray(rgb).dtype, np.float32))
+    r, g, b = np.moveaxis(rgb, -1, 0)
+    v = rgb.max(-1)
+    delta = np.ptp(rgb, -1)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        s = np.where(v > 0, delta / v, 0)
+        h = np.where(b == v, 4. + (r - g) / delta,              # later bands win ties, as in matplotlib
+                     np.where(g == v, 2. + (b - r) / delta, (g - b) / delta))
+    h = np.where(delta > 0, h, 0)
+    return np.stack([(h / 6.0) % 1.0, s, v], -1).astype(rgb.dtype)
+
+
+def hsv_to_rgb(hsv):
+    """HSV in [0, 1] (..., 3) -> RGB; same results as matplotlib.colors.hsv_to_rgb."""
+    hsv = np.asarray(hsv, dtype=np.promote_types(np.asarray(hsv).dtype, np.float32))
+    h, s, v = np.moveaxis(hsv, -1, 0)
+    i = (h * 6.0).astype(int)
+    f = h * 6.0 - i
+    p, q, t = v * (1 - s), v * (1 - s * f), v * (1 - s * (1 - f))
+    i = i % 6
+    r = np.select([i == 0, i == 1, i == 2, i == 3, i == 4, i == 5], [v, q, p, p, t, v])
+    g = np.select([i == 0, i == 1, i == 2, i == 3, i == 4, i == 5], [t, v, v, q, p, p])
+    b = np.select([i == 0, i == 1, i == 2, i == 3, i == 4, i == 5], [p, p, t, v, v, q])
+    grey = s == 0
+    rgb = np.stack([np.where(grey, v, r), np.where(grey, v, g), np.where(grey, v, b)], -1)
+    return rgb.astype(hsv.dtype)
+
+
 def hsl_mixer(x, hsl):
-    from matplotlib.colors import rgb_to_hsv, hsv_to_rgb
     hsv = rgb_to_hsv(np.clip(x, 0, 1))
     h, s, v = np.moveaxis(hsv, -1, 0)
     dh = np.zeros_like(h); ds = dh.copy(); dv = dh.copy(); total = dh.copy()

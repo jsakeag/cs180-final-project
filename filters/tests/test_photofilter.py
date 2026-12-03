@@ -70,3 +70,16 @@ def test_bundle_accepts_new_controls_in_range():
     for key, bad in [('shadow_amt', 1.5), ('fade', -.1), ('mix', 2), ('highlight_hue', 400)]:
         with pytest.raises(B.BundleError):
             B.check_look({**look, 'controls': {**look['controls'], key: bad}})
+
+
+def test_hsv_conversion_matches_matplotlib():
+    """hsl_mixer uses numpy ports of matplotlib's rgb_to_hsv / hsv_to_rgb (the server has no matplotlib)."""
+    mc = pytest.importorskip('matplotlib.colors')
+    rng = np.random.default_rng(0)
+    x = rng.random((20000, 3)).astype('float32')
+    x[:200] = x[:200, :1]          # greys
+    x[200:400, 2] = x[200:400, 0]  # ties between channels
+    x[400:450] = 0
+    hsv = mc.rgb_to_hsv(x)
+    assert np.array_equal(pf.rgb_to_hsv(x), hsv)
+    assert np.array_equal(pf.hsv_to_rgb(hsv), mc.hsv_to_rgb(hsv))
