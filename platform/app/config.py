@@ -19,7 +19,6 @@ if not SECRET:
 TZ = ZoneInfo('America/Los_Angeles')
 SUBS = DATA / 'subs'                    # subs/<id>/: bundle.json, meta.json, <photo>.jpg, <photo>_thumb.jpg
 PHOTOS = CODE / 'testphotos'
-STUDIO = Path(os.environ.get('FILTERS_STUDIO', HERE.parents[1] / 'filter_studio'))  # Filter Studio web app
 
 
 def _photos():

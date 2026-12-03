@@ -60,15 +60,12 @@ def test_pages(env):
     assert client.get('/day/1999-01-01').status_code == 404
 
 
-def test_filter_studio(env):
+def test_old_studio_links_go_to_the_editor(env):
     client, C, M = env
-    assert 'href="/studio/"' in client.get('/').text
-    assert client.get('/studio', follow_redirects=False).headers['location'] == '/studio/'
-    r = client.get('/studio/')
-    assert r.status_code == 200 and 'Filter Studio' in r.text and 'voter' not in r.cookies
-    for f in ['app.js', 'looks.js', 'style.css']:
-        assert client.get(f'/studio/{f}').status_code == 200, f
-    assert client.get('/static/editor/look.js').status_code == 200        # the colour engine it imports
+    assert '/studio' not in client.get('/').text
+    for path in ['/studio', '/studio/', '/studio/app.js']:
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 301 and r.headers['location'] == '/make', path
 
 
 def test_api_looks(env):

@@ -663,7 +663,7 @@ function render(src, w, h, p, model, out, opts) {
 function cubeText(title, p, model, size) {
   size = size || 33;
   const grade = makeGrader(p, model), px = new Float64Array(3);
-  const lines = [`TITLE "${title}"`, '# Made with Filter Studio', `LUT_3D_SIZE ${size}`,
+  const lines = [`TITLE "${title}"`, '# Made with Filter of the Day', `LUT_3D_SIZE ${size}`,
                  'DOMAIN_MIN 0.0 0.0 0.0', 'DOMAIN_MAX 1.0 1.0 1.0'];
   for (let bi = 0; bi < size; bi++) {
     for (let gi = 0; gi < size; gi++) {

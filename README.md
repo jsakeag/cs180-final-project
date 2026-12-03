@@ -5,7 +5,8 @@ Photo filters and Snapchat-style face lenses on your webcam.
 ## For teammates
 
 **Live site:** https://filters.142-93-20-186.sslip.io (Filter of the Day: a daily prompt, a filter editor in
-the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**.
+the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. Its **Colour** panel has the
+CS180 looks, copying a photo's colours, presets, light/colour/split-toning/fade sliders and .cube LUT export.
 
 **Code:** the work is on the `keagan-filters` branch.
 
@@ -13,7 +14,7 @@ the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**.
 |---|---|
 | `filters/` | The Python filter code (colour looks, face lenses, masks, paint, effect layers) and the desktop tools. The server also uses it to render submissions. |
 | `platform/` | The website: FastAPI + SQLite app, the browser editor (`app/static/editor/`), deploy scripts. Plan and decisions: [`platform/PLAN.md`](platform/PLAN.md). |
-| `filter_studio/` | Filter Studio: a beginner photo filter and LUT maker (web: `/studio/` on the site, or the local site below; desktop: `python3 filter_studio/filter_studio.py`). Its colour engine is shared: `filters/photofilter.py` in Python, `platform/app/static/editor/look.js` in the browser. After changing `filters/looks/`, run `python3 filter_studio/build_looks.py` to update the web app's built-in looks. |
+| `filter_studio/` | Filter Studio, the desktop photo filter and LUT maker: `python3 filter_studio/filter_studio.py`. On the website its sliders, presets and LUT export are the editor's **Colour** panel. The colour engine is shared: `filters/photofilter.py` in Python, `platform/app/static/editor/look.js` in the browser (the editor reads the looks in `filters/looks/` from `/api/looks`). |
 | `notes.md` | Ideas for later. |
 
 **Run the site locally:**

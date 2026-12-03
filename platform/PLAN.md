@@ -18,7 +18,7 @@ same code:
 
 | Part | Made with | File | Optional |
 |---|---|---|---|
-| colour look | `make_filter.py` / `tune.py` | `looks/*.json` | yes |
+| colour look | `make_filter.py` / `tune.py` / Filter Studio, or the web editor's Colour panel | `looks/*.json` | yes |
 | face lens | `camera.py` (drag the mesh, `w`) | `lenses/*.json` | yes |
 | effect stack | hand-edited / `camera.py` paint (`w`) | `stacks/*.json` (+ paint PNGs) | yes |
 
@@ -194,5 +194,5 @@ droplet keeps the Python renderer as the authority.
 | W2 | webcam + face tracking (MediaPipe web), face masks on layers (test portraits and webcam) | masked layers follow a live face |
 | W3 | lens editing: presets + dragging the mesh (WebGL triangle warp) | lens filters submit and match the server |
 | W4 | face paint | paint follows the face; submits as a paint layer |
-| W5 | colour looks: reference photo -> statistics in the browser -> curves -> 3D LUT, plus sliders | looks submit and match the server |
-| W6 | parity test in CI-style script (headless Chrome vs Python) | mean difference under a set threshold per starter filter |
+| W5 | colour looks: reference photo -> statistics in the browser -> curves -> 3D LUT, plus sliders (done: the Colour panel, with Filter Studio's presets, split toning, fade and .cube export; `static/editor/colour.js`, `look.js`) | looks submit and match the server |
+| W6 | parity test in CI-style script (headless Chrome vs Python) | mean difference under a set threshold per starter filter, face lens and colour look |
