@@ -5,7 +5,6 @@ upload a texture, submit with a name.
     FILTERS_DATA=/tmp/fotd .venv/bin/python -m app.admin prompt add $(TZ=America/Los_Angeles date +%F) "Test"
     .venv/bin/pip install playwright && .venv/bin/python tests/e2e_editor.py http://127.0.0.1:8811
 """
-import json
 import secrets
 import sys
 import tempfile
@@ -89,25 +88,13 @@ def main(server):
         assert pg.evaluate('window.__editor.colour().toJSON().match.kind') == 'photo'
         pg.click('#undo')
         assert pg.evaluate('window.__editor.colour().toJSON()') == colour, 'undo did not bring back the golden look'
-        # Compare (hold Space), Save Photo (full size), Recipes (save, change, load)
+        # Compare (hold Space), Save Photo (full size)
         pg.keyboard.down('Space')                          # focus is on a button: Space must not click it
         assert 'held' in pg.get_attribute('#hold', 'class'); pg.keyboard.up('Space')
         assert 'held' not in pg.get_attribute('#hold', 'class')
         with pg.expect_download() as dl:
             pg.click('#save-photo')
         assert Image.open(dl.value.path()).size == Image.open(photos / 'person_02.jpg').size
-        pg.click('#recipes-btn')
-        with pg.expect_download() as dl:
-            pg.click('#save-recipe')
-        recipe = Path(dl.value.path())
-        assert json.loads(recipe.read_text())['format'] == 'filter-bundle-1'
-        pg.click('#colour-reset')
-        assert pg.evaluate('window.__editor.colour().toJSON().match') is None
-        pg.click('#recipes-btn')
-        with pg.expect_file_chooser() as fc:
-            pg.click('#load-recipe')
-        fc.value.set_files(str(recipe)); pg.wait_for_timeout(500)
-        assert pg.evaluate('window.__editor.colour().toJSON()')['p'] == colour['p'] and layers() == k
         pg.click('#hold')
         pg.fill('#title', 'e2e filter')
         name = 'e2e ' + secrets.token_hex(2)

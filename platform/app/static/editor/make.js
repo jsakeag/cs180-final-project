@@ -595,44 +595,6 @@ function download(blob, file) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
-// ---- Recipes: the whole filter as a file (the same filter-bundle-1 JSON the site and submit.py use) ----
-const menu = $('#recipes-menu'), menuBtn = $('#recipes-btn');
-function openMenu(on) { menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on)); }
-menuBtn.onclick = e => { e.stopPropagation(); openMenu(menu.hidden); };
-document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.menu')) openMenu(false); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') openMenu(false); });
-$('#save-recipe').onclick = () => {
-  openMenu(false);
-  const b = bundle();
-  if (!b.stack && !b.lens && !b.look) { status.textContent = 'Nothing to save yet: add a look, a layer or a face lens.'; return; }
-  const name = (b.title || 'my_filter').replace(/[^\w.-]+/g, '_').slice(0, 50);
-  download(new Blob([JSON.stringify(b, null, 1)], {type: 'application/json'}), `${name}_recipe.json`);
-  status.textContent = `Saved ${name}_recipe.json: load it here later (Recipes → Load), or submit it with submit.py.`;
-};
-$('#load-recipe').onclick = () => { openMenu(false); $('#recipe-file').click(); };
-$('#recipe-file').onchange = async e => {
-  const file = e.target.files[0]; e.target.value = '';
-  if (!file) return;
-  let d;
-  try { d = JSON.parse(await file.text()); } catch { d = null; }
-  if (d?.format === 'filter-bundle-1') { applyBundle(d); }
-  else if (d?.format === 'photofilter-1') { colourPanel.fromBundleLook(d); saveDraft(); }     // a CS180 look file
-  else if (d?.format === 'filter-studio-2' && d.settings) {                                  // a Filter Studio recipe
-    const m = d.match;
-    colourPanel.fromJSON({p: d.settings, extras: m?.extras || null,
-                          match: m?.stats ? {name: m.name, kind: 'photo', stats: m.stats} : null});
-    if (d.settings.grain) ensureLayer('grain', {amount: .1 * d.settings.grain / 100, size: 1.5, mono: true});
-    if (d.settings.vignette) ensureLayer('vignette', {amount: .6 * d.settings.vignette / 100, radius: .25, softness: .6,
-                                                      color: '#000000'});
-    saveDraft();
-  } else {
-    status.textContent = `Couldn't load “${file.name}”: it isn't a recipe, a CS180 look or a Filter Studio recipe.`;
-    return;
-  }
-  updateLensUI(); draw();
-  status.textContent = `Loaded ${file.name}. Undo (⌘Z / Ctrl+Z) brings back what you had.`;
-};
-
 Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then(() => fetch('/api/starters')).then(r => r.json()).then(async starters => {
   presetSel.replaceChildren(...Object.entries(PRESET_LABELS).map(([k, v]) => el('option', {value: k}, v)));
   const sel = $('#starter');
@@ -674,7 +636,7 @@ async function loadSubmitted(id) {
   document.body.classList.add('trying');
   return true;
 }
-// A filter-bundle-1 (a submitted filter or a saved recipe) into the editor.
+// A filter-bundle-1 (a submitted filter, for "Try it") into the editor.
 function applyBundle(b) {
   const layers = (b.stack?.layers || []).map(L => {
     const o = {...L};

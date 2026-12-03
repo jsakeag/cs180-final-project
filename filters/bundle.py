@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Filter bundles: one JSON file holding a whole filter (look + lens + effect stack + paint images).
 
-    python bundle.py render bundle.json outdir/      # previews on the fixed test photos (what the server runs)
+    python bundle.py render bundle.json outdir/      # previews on the fixed test photos (what the server runs),
+                                                     # plus outdir/look.cube if it has a colour look
 
 A bundle is what submit.py uploads and the server renders. Everything in it is
 checked by validate() before use, since uploads can't be trusted: known keys
@@ -471,6 +472,22 @@ def test_photos():
         yield name, pf.load_image(PHOTOS / f'{name}.jpg'), np.load(face) if face.exists() else None
 
 
+def look_cube(bundle, size=33):
+    """A bundle's colour look as .cube LUT text, for video and photo apps. A matched look depends on the picture it's
+    fitted to, so it's fitted to all the test photos together (one model that suits many kinds of picture). Like any
+    LUT it has only the global colour: no face lens, layers, face regions, clarity or texture."""
+    import photofilter as pf
+    f = Renderer({**bundle, 'lens': None, 'stack': None}).look
+    n = pf.SAMPLES // max(1, len(PHOTO_NAMES)) + 1
+    pixels = np.concatenate([pf.sample_pixels(pf.downsize(rgb, 320), n=n) for _, rgb, _ in test_photos()])
+    lut = pf.bake_lut(pf.fit_model(pixels, f['stats']['global']), f['controls'], f['hsl'], size)
+    title = re.sub(r'[^\w .-]+', '', bundle['title'])[:60] or 'filter'
+    lines = [f'TITLE "{title}"', '# Made with Filter of the Day', f'LUT_3D_SIZE {size}',
+             'DOMAIN_MIN 0.0 0.0 0.0', 'DOMAIN_MAX 1.0 1.0 1.0']
+    lines += [f'{r:.6f} {g:.6f} {b:.6f}' for r, g, b in lut.reshape(-1, 3)]
+    return '\n'.join(lines) + '\n'
+
+
 def render_previews(bundle, outdir):
     """Render a validated bundle on every test photo -> outdir/<photo>.jpg and <photo>_thumb.jpg."""
     import cv2
@@ -509,6 +526,8 @@ def main():
         raise SystemExit(2)
     out = Path(outdir)
     render_previews(b, out)
+    if b['look']:                                    # the look as a LUT, for the filter's page
+        (out / 'look.cube').write_text(look_cube(b))
     if cmd == 'prepare':
         (out / 'bundle.json').write_text(json.dumps(b))
         (out / 'meta.json').write_text(json.dumps({'title': b['title'], 'uses_face': uses_face(b),

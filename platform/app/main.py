@@ -206,7 +206,8 @@ def filter_page(request: Request, sid: int):
     if s['uses_face']:                                  # face filters first: that's where they show
         photos.sort(key=lambda p: p['name'] not in C.PORTRAITS)
     return page(request, 'filter.html', s=c, day=s['day'], text=text, photos=photos,
-                rank=rank.index(sid) + 1 if sid in rank else None, of=len(rank))
+                rank=rank.index(sid) + 1 if sid in rank else None, of=len(rank),
+                lut=(C.SUBS / str(sid) / 'look.cube').exists())
 
 
 @app.get('/credits', response_class=HTMLResponse)

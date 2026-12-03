@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).parents[2]
@@ -160,6 +161,10 @@ def test_upload_and_render(env):
     assert 'source' not in saved['look'] and saved['stack']['layers'][0]['path'].startswith('asset:')
     page = client.get(f'/f/{sid}')
     assert page.status_code == 200 and 'Golden' in page.text
+    cube = (C.SUBS / str(sid) / 'look.cube').read_text().splitlines()           # the look as a LUT, linked on the page
+    assert f'/media/{sid}/look.cube' in page.text and 'LUT_3D_SIZE 33' in cube
+    rows = np.array([l.split() for l in cube if l[:1].isdigit()], float)
+    assert rows.shape == (33 ** 3, 3) and rows.min() >= 0 and rows.max() <= 1 and np.ptp(rows) > .5
     with C.closing() as db:
         s = db.execute('SELECT * FROM submissions WHERE id = ?', (sid,)).fetchone()
         assert s['uses_face'] == 1 and s['placed'] == 1 and s['parts'] == 'look,stack'
@@ -287,7 +292,8 @@ def test_web_editor_flow(env):
          'assets': {'texture_4.png': base64.b64encode(buf.getvalue()).decode()}}
     r = client.post('/api/submissions', json=b)
     assert r.status_code == 200, r.text
-    assert client.get(f"/f/{r.json()['id']}").status_code == 200
+    page = client.get(f"/f/{r.json()['id']}")
+    assert page.status_code == 200 and 'look.cube' not in page.text           # no colour look: no LUT
     client.cookies.clear()
     assert client.post('/api/submissions', json=b).status_code == 401
     r = client.post('/login', data={'token': token}, follow_redirects=False)

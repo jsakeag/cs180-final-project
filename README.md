@@ -9,9 +9,8 @@ the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. 
 a photo of your own (neither leaves your device) and has:
 
 - **Top bar:** Webcam, **Open Photo**, **Match a Look** (copy the colours and light of a photo you love), undo / redo
-  (⌘Z, ⇧⌘Z), **Compare** (hold it, or Space, to see the original), **Recipes** (save the whole filter as a .json
-  file and load it back; Filter Studio recipes and CS180 look files load too), **Export LUT** and **Save Photo**
-  (the picture with your filter, full size).
+  (⌘Z, ⇧⌘Z), **Compare** (hold it, or Space, to see the original), **Export LUT** and **Save Photo** (the picture
+  with your filter, full size).
 
 - **Face lens:** presets (big eyes, slim, smile, alien, ...) and **Edit the mesh** to drag the face's points
   yourself (with undo). **Reset the mesh** puts the face back as it was.
@@ -22,7 +21,8 @@ a photo of your own (neither leaves your device) and has:
   each with a blend mode and opacity, and optionally masked to part of the face (lips, eyes, skin, background, ...).
 
 Submitting sends only the filter (its settings, plus any texture image or face paint). The server renders it on 30 fixed test photos (15 of people, 15 without)
-for 1v1 voting, and **Try it** opens anyone's filter in the editor.
+for 1v1 voting. Each filter's page has **Try it** (open it in the editor), **Download filter** (the whole filter as
+.json) and, if it has a colour look, **Download LUT (.cube)** (fitted to all the test photos).
 
 **Code:** `main` has everything; day-to-day work happens on `keagan-filters` and is merged into `main`.
 

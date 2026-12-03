@@ -159,10 +159,3 @@ body.trying #submit, body.trying #name-row { display: none; }
 .toolbar .tool { padding: .6rem .8rem; font-size: 1.05rem; line-height: 1.2; }
 .toolbar .button:disabled { opacity: .4; cursor: default; }
 .toolbar #hold.held { background: var(--accent); color: var(--accent-fg); }
-.menu { position: relative; }
-.menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 210px; display: flex;
-             flex-direction: column; padding: .3rem; background: var(--card); border: 1px solid var(--line);
-             border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
-.menu-list button { text-align: left; background: none; border: 0; padding: .55rem .75rem; border-radius: 6px;
-                    font: inherit; color: inherit; cursor: pointer; }
-.menu-list button:hover, .menu-list button:focus-visible { background: var(--bg); }
