@@ -313,8 +313,8 @@
 
   // ------------------------------------------------------------- the grader
   // The sliders are photofilter.py's controls (the ones tune.py and camera.py use), so a CS180 look
-  // renders the same here as there. Filter Studio adds split toning, fade, overall strength, grain
-  // and vignette after them. filter_studio/tests/test_parity.py checks this against photofilter.py.
+  // renders the same here as there. Only grain and vignette are Filter Studio's own.
+  // filter_studio/tests/test_parity.py checks this against photofilter.py.
 
   /** Slider values -> photofilter controls. extras: a look's zones and HSL (no sliders for those). */
   function toControls(p, extras) {
@@ -324,6 +324,8 @@
       exposure: p.exposure / 50, temperature: p.warmth / 100, tint: -p.tint / 100,
       contrast: p.contrast / 200, saturation: 1 + p.saturation / 100, vibrance: p.vibrance / 200,
       clarity: p.clarity / 200, texture: p.texture / 200, zones: zones.slice(),
+      shadow_hue: p.shadow_hue, shadow_amt: p.shadow_amt / 100, highlight_hue: p.highlight_hue,
+      highlight_amt: p.highlight_amt / 100, fade: p.fade / 100, mix: p.strength / 100,
     };
   }
 
@@ -336,6 +338,9 @@
       warmth: r(100 * (c.temperature || 0)), tint: r(-100 * (c.tint || 0)),
       contrast: r(200 * (c.contrast || 0)), saturation: r(100 * ((c.saturation ?? 1) - 1)),
       vibrance: r(200 * (c.vibrance || 0)), clarity: r(200 * (c.clarity || 0)), texture: r(200 * (c.texture || 0)),
+      shadow_hue: Math.round(c.shadow_hue ?? 200) % 360, shadow_amt: Math.round(100 * (c.shadow_amt || 0)),
+      highlight_hue: Math.round(c.highlight_hue ?? 40) % 360, highlight_amt: Math.round(100 * (c.highlight_amt || 0)),
+      fade: Math.round(100 * (c.fade || 0)), strength: Math.round(100 * (c.mix ?? 1)),
     };
   }
 
@@ -394,9 +399,9 @@
   }
 
   /**
-   * The per-pixel filter in two parts:
-   *   look(r, g, b, out): photofilter.render without clarity/texture (matched look + its controls)
-   *   finish(r0, g0, b0, r, g, b, out): split toning, fade and overall strength (r0.. = original)
+   * The per-pixel filter in two parts, around photofilter's clarity/texture step:
+   *   look(r, g, b, out): photofilter.grade_pixels (matched look, exposure .. HSL)
+   *   finish(r0, g0, b0, r, g, b, out): photofilter.finish (split toning, fade, mix; r0.. = original)
    * model = fitted matched look (may be null), optionally with .extras = { zones, hsl } from a CS180 look.
    */
   function makeStages(p, model) {
@@ -460,12 +465,15 @@
       const l = col[0] * LUMA_R + col[1] * LUMA_G + col[2] * LUMA_B;
       return [col[0] - l, col[1] - l, col[2] - l];
     };
-    const shAmt = p.shadow_amt / 100 * 0.35, sh = neutral(hueToRgb(p.shadow_hue));
-    const hiAmt = p.highlight_amt / 100 * 0.35, hi = neutral(hueToRgb(p.highlight_hue));
-    const f = p.fade / 100 * 0.30;
-    const kS = p.strength / 100;
+    // photofilter.finish: split toning, fade, mix (skipped at the neutral values, as there)
+    const shAmt = c.shadow_amt * 0.35, sh = neutral(hueToRgb(c.shadow_hue));
+    const hiAmt = c.highlight_amt * 0.35, hi = neutral(hueToRgb(c.highlight_hue));
+    const f = c.fade * 0.30;
+    const kS = c.mix;
+    const finishNeutral = !c.shadow_amt && !c.highlight_amt && !c.fade && c.mix === 1;
 
     function finish(r0, g0, b0, r, g, b, out) {
+      if (finishNeutral) { out[0] = r; out[1] = g; out[2] = b; return out; }
       r = clamp01(r); g = clamp01(g); b = clamp01(b);
       // Split toning
       const lum = clamp01(r * LUMA_R + g * LUMA_G + b * LUMA_B);

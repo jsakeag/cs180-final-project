@@ -29,7 +29,9 @@ PREVIEW_EDGE = 1000
 SLIDERS = [  # name, min, max
     ('strength', 0, 1), ('tone', 0, 1), ('color', 0, 1), ('exposure', -2, 2),
     ('temperature', -1, 1), ('tint', -1, 1), ('contrast', -.5, .5), ('saturation', 0, 2),
-    ('vibrance', -.5, .5), ('clarity', -.5, .5), ('texture', -.5, .5)]
+    ('vibrance', -.5, .5), ('clarity', -.5, .5), ('texture', -.5, .5),
+    ('shadow_hue', 0, 360), ('shadow_amt', 0, 1), ('highlight_hue', 0, 360), ('highlight_amt', 0, 1),
+    ('fade', 0, 1), ('mix', 0, 1)]
 LOCAL_SLIDERS = [('strength', 0, 1), ('exposure', -1, 1), ('saturation', 0, 2)]
 HSL_SLIDERS = [('hue', -30, 30), ('saturation', -1, 1), ('lightness', -.3, .3)]
 

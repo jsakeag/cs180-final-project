@@ -63,7 +63,10 @@ RAW_EXT = {'.arw', '.cr2', '.cr3', '.nef', '.nrw', '.raf', '.rw2', '.orf', '.dng
 
 DEFAULT_CONTROLS = dict(strength=.85, tone=.85, color=.80, exposure=0., temperature=0.,
                         tint=0., contrast=0., saturation=1., vibrance=0., clarity=0.,
-                        texture=0., zones=[0., 0., 0., 0., 0.])
+                        texture=0., zones=[0., 0., 0., 0., 0.],
+                        shadow_hue=200., shadow_amt=0., highlight_hue=40., highlight_amt=0.,
+                        fade=0., mix=1.)
+FINISH_NEUTRAL = dict(shadow_amt=0., highlight_amt=0., fade=0., mix=1.)   # finish() does nothing at these
 DEFAULT_HSL = {name: [0., 0., 0.] for name in HSL_BANDS}  # [hue deg, sat, lightness]
 REGIONS = ['subject', 'foreground', 'background']
 DEFAULT_LOCAL = dict(strength=1., exposure=0., saturation=1.)
@@ -398,7 +401,7 @@ def hsl_mixer(x, hsl):
 
 
 def render(x, models, controls=None, hsl=None, masks=None, local=None, spatial=True):
-    """Apply fitted models plus finishing controls. Returns unclipped float32.
+    """Apply fitted models plus finishing controls. Returns float32 (unclipped unless finish() ran).
 
     models: what fit() returns (a single model dict also works).
     masks:  region masks (any resolution; resized and normalised here).
@@ -406,7 +409,19 @@ def render(x, models, controls=None, hsl=None, masks=None, local=None, spatial=T
     local:  {region: {strength, exposure, saturation}}.
     spatial=False skips clarity/texture (the only non per-pixel steps), which
     is what a LUT can represent.
+
+    Three steps: grade_pixels() (the look and per-pixel controls), apply_detail() (clarity, texture:
+    needs the whole image), finish() (split toning, fade, mix). Callers that render big images in
+    strips (Filter Studio) run the first and last per strip and apply_detail() on the whole image.
     """
+    out = grade_pixels(x, models, controls, hsl, masks, local)
+    if spatial:
+        out = apply_detail(out, controls)
+    return finish(x, out, controls)
+
+
+def grade_pixels(x, models, controls=None, hsl=None, masks=None, local=None):
+    """render()'s per-pixel part before clarity/texture: matched look, exposure .. HSL. Unclipped float32."""
     if 'light' in models:
         models = {'global': models}
     c = {**DEFAULT_CONTROLS, **(controls or {})}
@@ -445,9 +460,37 @@ def render(x, models, controls=None, hsl=None, masks=None, local=None, spatial=T
     out = y[..., None] + chroma * (c['saturation'] + c['vibrance'] * (1 - np.clip(sat, 0, 1)))[..., None]
     if any(any(v) for v in hsl.values()):
         out = hsl_mixer(out, hsl)
-    if spatial:
-        out = apply_detail(out, c)
     return out.astype('float32')
+
+
+def _hue_rgb(hue):
+    """A fully saturated colour for a hue in degrees, made brightness-neutral (luma removed)."""
+    import colorsys
+    col = np.array(colorsys.hsv_to_rgb((hue % 360) / 360, 1, 1), dtype='float32')
+    return col - light(col)
+
+
+def finish(x, out, controls=None):
+    """Split toning, fade and mix: render()'s last step (after clarity/texture), from Filter Studio.
+
+    split toning: shadow_amt tints the dark parts towards shadow_hue (degrees), highlight_amt the bright parts
+                  towards highlight_hue; the tints are brightness-neutral, so only the hue shifts.
+    fade:         lifts the blacks towards grey (matte, film-like).
+    mix:          how much of the whole filter to apply (1 = all, 0 = the original x).
+    At the neutral values (FINISH_NEUTRAL) out is returned unchanged, so older filters render as before.
+    """
+    c = {**DEFAULT_CONTROLS, **(controls or {})}
+    if all(c[k] == v for k, v in FINISH_NEUTRAL.items()):
+        return out
+    y = np.clip(out, 0, 1)
+    lum = np.clip(light(y), 0, 1)[..., None]
+    for hue_key, amt_key, weight in (('shadow_hue', 'shadow_amt', (1 - lum) ** 2),
+                                     ('highlight_hue', 'highlight_amt', lum ** 2)):
+        if c[amt_key]:
+            y = y + c[amt_key] * .35 * weight * _hue_rgb(c[hue_key])
+    f = c['fade'] * .30
+    y = np.clip(f + np.clip(y, 0, 1) * (1 - f), 0, 1)
+    return (x + c['mix'] * (y - x)).astype('float32')
 
 
 def apply_detail(out, controls):

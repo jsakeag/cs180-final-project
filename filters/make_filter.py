@@ -20,11 +20,13 @@ from pathlib import Path
 import photofilter as pf
 
 FLOAT_CONTROLS = ['strength', 'tone', 'color', 'exposure', 'temperature', 'tint',
-                  'contrast', 'saturation', 'vibrance', 'clarity', 'texture']
+                  'contrast', 'saturation', 'vibrance', 'clarity', 'texture',
+                  'shadow_hue', 'shadow_amt', 'highlight_hue', 'highlight_amt', 'fade', 'mix']
 
 
 def add_control_args(ap):
-    g = ap.add_argument_group('controls (defaults: strength .85, tone .85, color .80, others neutral)')
+    g = ap.add_argument_group('controls (defaults: strength .85, tone .85, color .80, mix 1, others neutral; '
+                                  'hues in degrees, e.g. --shadow_hue 200 --shadow_amt .3)')
     for k in FLOAT_CONTROLS:
         g.add_argument(f'--{k}', type=float)
     g.add_argument('--zones', type=float, nargs=5, metavar=('BLACKS', 'SHADOWS', 'MIDS', 'HIGHS', 'WHITES'),

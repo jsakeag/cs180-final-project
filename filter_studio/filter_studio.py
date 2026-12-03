@@ -150,9 +150,8 @@ PRESETS = {
 # The filter math (works on float RGB values from 0 to 1)
 # --------------------------------------------------------------------------
 #
-# The sliders are photofilter.py's controls (the ones tune.py and camera.py use), so a
-# CS180 look renders the same here as there. Filter Studio adds a few steps after them:
-# split toning, fade, overall strength, grain and vignette.
+# Every slider is one of photofilter.py's controls (the ones tune.py and camera.py use), so a
+# CS180 look renders the same here as there. Only grain and vignette are Filter Studio's own.
 
 LUMA = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 _IDENTITY = {"light": pf.GRID, "rgb": np.stack([pf.GRID] * 3), "zones": np.zeros((5, 3), np.float32)}
@@ -169,7 +168,9 @@ def to_controls(p, extras=None):
                 exposure=p["exposure"] / 50, temperature=p["warmth"] / 100, tint=-p["tint"] / 100,
                 contrast=p["contrast"] / 200, saturation=1 + p["saturation"] / 100,
                 vibrance=p["vibrance"] / 200, clarity=p["clarity"] / 200, texture=p["texture"] / 200,
-                zones=list(zones))
+                zones=list(zones), shadow_hue=float(p["shadow_hue"]), shadow_amt=p["shadow_amt"] / 100,
+                highlight_hue=float(p["highlight_hue"]), highlight_amt=p["highlight_amt"] / 100,
+                fade=p["fade"] / 100, mix=p["strength"] / 100)
 
 
 def from_controls(c):
@@ -180,42 +181,22 @@ def from_controls(c):
                 warmth=r(100 * c.get("temperature", 0)), tint=r(-100 * c.get("tint", 0)),
                 contrast=r(200 * c.get("contrast", 0)), saturation=r(100 * (c.get("saturation", 1) - 1)),
                 vibrance=r(200 * c.get("vibrance", 0)), clarity=r(200 * c.get("clarity", 0)),
-                texture=r(200 * c.get("texture", 0)))
+                texture=r(200 * c.get("texture", 0)), shadow_hue=round(c.get("shadow_hue", 200)) % 360,
+                shadow_amt=round(100 * c.get("shadow_amt", 0)), highlight_hue=round(c.get("highlight_hue", 40)) % 360,
+                highlight_amt=round(100 * c.get("highlight_amt", 0)), fade=round(100 * c.get("fade", 0)),
+                strength=round(100 * c.get("mix", 1)))
 
 
-def grade_look(x, p, match=None):
-    """The photofilter part, per pixel: matched look, then its controls (no clarity/texture).
-    match = (fitted_model or None, extras or None) or None."""
+def _look_args(p, match):
     model, extras = match if match is not None else (None, None)
-    return pf.render(x, model if model is not None else _IDENTITY, to_controls(p, extras),
-                     (extras or {}).get("hsl"), spatial=False)
-
-
-def finish(orig, y, p):
-    """Filter Studio's own per-pixel steps after photofilter: split toning, fade, overall strength."""
-    x = np.clip(y, 0, 1)
-    # Split toning: one color in the shadows, another in the highlights.
-    # The tint colors are made brightness-neutral so they only shift hue.
-    lum = np.clip((x @ LUMA)[..., None], 0, 1)
-    for hue_key, amt_key, weight in (
-        ("shadow_hue", "shadow_amt", (1 - lum) ** 2),
-        ("highlight_hue", "highlight_amt", lum ** 2),
-    ):
-        amt = p[amt_key] / 100.0 * 0.35
-        if amt:
-            col = hue_to_rgb(p[hue_key])
-            col = col - col @ LUMA
-            x = x + amt * weight * col
-    # Fade: lift the blacks for a matte look
-    f = p["fade"] / 100.0 * 0.30
-    x = np.clip(f + np.clip(x, 0, 1) * (1 - f), 0, 1)
-    return orig + (x - orig) * (p["strength"] / 100.0)
+    return (model if model is not None else _IDENTITY, to_controls(p, extras), (extras or {}).get("hsl"))
 
 
 def grade(x, p, match=None):
-    """Every per-pixel step. This is what a LUT can hold."""
-    orig = x.astype(np.float32)
-    return finish(orig, grade_look(orig, p, match), p)
+    """Every per-pixel step (photofilter.render without clarity/texture). This is what a LUT can hold.
+    match = (fitted_model or None, extras or None) or None."""
+    model, controls, hsl = _look_args(p, match)
+    return pf.render(x.astype(np.float32), model, controls, hsl, spatial=False)
 
 
 def apply_effects(x, p):
@@ -246,15 +227,16 @@ def apply_effects(x, p):
 
 
 def render(img_uint8, p, match=None, chunk=512):
-    """Full render. Per-pixel steps run in strips so big photos don't use too much memory;
-    clarity and texture run on the whole image in between (as in photofilter.render)."""
+    """Full render: photofilter.render's three steps, then grain and vignette. The per-pixel steps run
+    in strips so big photos don't use too much memory; clarity and texture run on the whole image."""
+    model, controls, hsl = _look_args(p, match)
     h = img_uint8.shape[0]
     y = np.empty(img_uint8.shape, dtype=np.float32)
     for y0 in range(0, h, chunk):
-        y[y0:y0 + chunk] = grade_look(img_uint8[y0:y0 + chunk].astype(np.float32) / 255.0, p, match)
-    y = pf.apply_detail(y, to_controls(p))
+        y[y0:y0 + chunk] = pf.grade_pixels(img_uint8[y0:y0 + chunk].astype(np.float32) / 255.0, model, controls, hsl)
+    y = pf.apply_detail(y, controls)
     for y0 in range(0, h, chunk):
-        y[y0:y0 + chunk] = finish(img_uint8[y0:y0 + chunk].astype(np.float32) / 255.0, y[y0:y0 + chunk], p)
+        y[y0:y0 + chunk] = pf.finish(img_uint8[y0:y0 + chunk].astype(np.float32) / 255.0, y[y0:y0 + chunk], controls)
     out = apply_effects(np.clip(y, 0, 1), p)
     return (out * 255 + 0.5).astype(np.uint8)
 

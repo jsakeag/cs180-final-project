@@ -118,6 +118,13 @@ python3 apply_filter.py looks/portrait.json me.jpg --auto-subject # detect it (p
 | `zones` | 0×5 | −0.2–0.2 each | lift blacks, shadows, midtones, highlights, whites |
 | `hsl` | 0 | | per band `[hue°, saturation, lightness]`; bands red, orange, yellow, green, aqua, blue, purple, magenta |
 | `clarity`, `texture` | 0 | −0.5–0.5 | local contrast at coarse / fine scale |
+| `shadow_hue`, `highlight_hue` | 200, 40 | 0–360 | split toning colours (degrees: 0 red, 120 green, 240 blue) |
+| `shadow_amt`, `highlight_amt` | 0 | 0–1 | how strongly to tint the dark / bright parts (brightness-neutral) |
+| `fade` | 0 | 0–1 | lift the blacks towards grey (matte) |
+| `mix` | 1 | 0–1 | how much of the whole filter to apply (0 = the original photo) |
+
+Split toning, fade and mix run last, after clarity/texture (`finish()`; they came from Filter Studio). At their
+defaults they change nothing, so older filters render exactly as before.
 
 ## Effect stacks (`layers.py`)
 

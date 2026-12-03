@@ -26,7 +26,8 @@ def tuned_look():
     look = json.loads((ROOT / 'filters' / 'looks' / 'golden.json').read_text())
     look['controls'].update(strength=.7, tone=.9, color=.6, exposure=.3, temperature=.25, tint=.1,
                             contrast=.2, saturation=1.2, vibrance=.15, clarity=.2, texture=-.1,
-                            zones=[.02, -.01, 0, .01, -.02])
+                            zones=[.02, -.01, 0, .01, -.02], shadow_hue=190, shadow_amt=.3,
+                            highlight_hue=35, highlight_amt=.25, fade=.2, mix=.9)
     look['hsl']['blue'] = [10, .2, -.05]
     look['hsl']['orange'] = [-5, -.1, .03]
     return look

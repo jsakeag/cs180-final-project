@@ -113,7 +113,8 @@ def _color(v, what):
 # --------------------------------------------------------------------------
 CONTROL_RANGES = dict(strength=(0, 1), tone=(0, 1), color=(0, 1), exposure=(-2, 2), temperature=(-1, 1),
                       tint=(-1, 1), contrast=(-.5, .5), saturation=(0, 2), vibrance=(-.5, .5), clarity=(-.5, .5),
-                      texture=(-.5, .5))
+                      texture=(-.5, .5), shadow_hue=(0, 360), shadow_amt=(0, 1), highlight_hue=(0, 360),
+                      highlight_amt=(0, 1), fade=(0, 1), mix=(0, 1))
 STATS_SHAPES = dict(light_q=(25,), rgb_q=(3, 25), zone_mean=(5, 3), zone_weight=(5,))
 HSL_BANDS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta']
 REGIONS = ['subject', 'foreground', 'background']
