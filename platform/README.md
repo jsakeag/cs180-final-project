@@ -36,6 +36,7 @@ $A prompt queue prompts.txt          # fill the next empty days, one line each
 $A prompt list
 $A makers
 $A hide 12                           # take a submission down
+$A rerender                          # re-render every filter (after changing the test photos)
 journalctl -u filters -f             # logs
 ```
 

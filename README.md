@@ -5,10 +5,21 @@ Photo filters and Snapchat-style face lenses on your webcam.
 ## For teammates
 
 **Live site:** https://filters.142-93-20-186.sslip.io (Filter of the Day: a daily prompt, a filter editor in
-the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. Its **Colour** panel has the
-CS180 looks, copying a photo's colours, presets, light/colour/split-toning/fade sliders and .cube LUT export.
+the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. The editor works on your webcam or
+a photo of your own (neither leaves your device) and has:
 
-**Code:** the work is on the `keagan-filters` branch.
+- **Face lens:** presets (big eyes, slim, smile, alien, ...) and **Edit the mesh** to drag the face's points
+  yourself (with undo). **Reset the mesh** puts the face back as it was.
+- **Colour:** the CS180 looks, or copy the colours of any photo; presets (Faded Film, Golden Hour, Moody Teal, ...);
+  light, colour, split toning, fade, clarity and texture sliders; **Export LUT (.cube)** for Lightroom, Premiere,
+  CapCut, Resolve and other editors.
+- **Layers:** glow, blur, black & white, film grain, vignette, colour wash, gradient, texture image and face paint,
+  each with a blend mode and opacity, and optionally masked to part of the face (lips, eyes, skin, background, ...).
+
+Submitting sends only the filter (its settings, plus any texture image or face paint). The server renders it on 30 fixed test photos (15 of people, 15 without)
+for 1v1 voting, and **Try it** opens anyone's filter in the editor.
+
+**Code:** `main` has everything; day-to-day work happens on `keagan-filters` and is merged into `main`.
 
 | Folder | What |
 |---|---|
@@ -26,6 +37,15 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest httpx
 .venv/bin/uvicorn app.main:app --reload          # http://127.0.0.1:8000 (data in platform/data/, gitignored)
 .venv/bin/pytest tests                            # and in filters/: python3 -m pytest tests; repo root: python3 -m pytest filter_studio/tests
 ```
+
+Browser checks (headless Chrome against a local server started with `FILTERS_DEV=1 .venv/bin/uvicorn app.main:app
+--port 8811`): `.venv/bin/python tests/parity.py` checks that the editor's preview matches the server's render for every
+starter, lens and colour look, and `.venv/bin/python tests/e2e_editor.py` clicks through the editor and submits.
+
+**Test photos** (`filters/testphotos/`, credits at `/credits` on the site): the people are hand-picked from the
+Kaggle "Human Faces" dataset, the rest are Kodak and Unsplash photos. To change them, edit `sources.json` and run
+`python3 filters/testphotos/build.py` (it needs the dataset in `data/Humans/`, downloaded by hand from Kaggle), then
+after deploying re-render the existing filters (`rerender` in [`platform/README.md`](platform/README.md)).
 
 **Deploying** (`platform/deploy.sh`) needs SSH access to the droplet. Don't share keys. Send Keagan your **public**
 key (`cat ~/.ssh/id_ed25519.pub`; make one with `ssh-keygen -t ed25519` if you have none). Once it's added, put
