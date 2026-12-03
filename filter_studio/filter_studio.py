@@ -37,16 +37,42 @@ except ImportError:
 
 
 # --------------------------------------------------------------------------
+# The CS180 engine
+# --------------------------------------------------------------------------
+
+# Uses photofilter.py from the CS180 project (../filters/), the engine behind
+# camera.py, apply_filter.py and the website (from the "Reference Lab RAW Style
+# Matching" notebook):
+#   1. light curve: match 25 brightness quantiles of the photo to the reference
+#   2. RGB curves: match each color channel's quantiles (color part only)
+#   3. zone offsets: mean color difference in 5 tonal zones (blacks..whites)
+# A reference is stored only as its statistics, so it works on any photo:
+# the curves are refitted to whichever photo you're editing.
+
+FILTERS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "filters")
+LOOKS_DIR = os.path.join(FILTERS_DIR, "looks")
+
+if FILTERS_DIR not in sys.path:
+    sys.path.insert(0, FILTERS_DIR)
+try:
+    import photofilter as pf
+except ImportError as exc:
+    print(f"Filter Studio needs the CS180 filters/ folder next to it and its packages ({exc}).\n"
+          "Install them with:\n\n    pip3 install numpy scipy pillow\n")
+    sys.exit(1)
+
+
+# --------------------------------------------------------------------------
 # Settings
 # --------------------------------------------------------------------------
 
 DEFAULTS = {
     "match_amt": 85, "match_light": 85, "match_color": 80,
     "exposure": 0, "contrast": 0, "fade": 0,
-    "warmth": 0, "tint": 0, "saturation": 0,
+    "warmth": 0, "tint": 0, "saturation": 0, "vibrance": 0,
     "shadow_hue": 200, "shadow_amt": 0,
     "highlight_hue": 40, "highlight_amt": 0,
-    "grain": 0, "vignette": 0,
+    "clarity": 0, "texture": 0, "grain": 0, "vignette": 0,
     "strength": 100,
 }
 
@@ -61,6 +87,7 @@ SLIDERS = [
         ("warmth", "Warmth", -100, 100, "Right = golden/orange. Left = cool/blue."),
         ("tint", "Tint", -100, 100, "Right = pink/magenta. Left = green."),
         ("saturation", "Saturation", -100, 100, "How colorful. All the way left = black & white."),
+        ("vibrance", "Vibrance", -100, 100, "Like saturation, but mostly boosts the dull colors."),
     ]),
     ("Color grading", [
         ("shadow_hue", "Shadow color", 0, 360, "Pick a color for the DARK parts of the photo."),
@@ -68,7 +95,11 @@ SLIDERS = [
         ("highlight_hue", "Highlight color", 0, 360, "Pick a color for the BRIGHT parts of the photo."),
         ("highlight_amt", "Highlight amount", 0, 100, "How strongly to tint the bright parts."),
     ]),
-    ("Texture", [
+    ("Detail & effects", [
+        ("clarity", "Clarity", -100, 100, "Right = crisper, punchier detail. Left = soft and dreamy. "
+                                          "(Not included in LUT exports.)"),
+        ("texture", "Fine detail", -100, 100, "Sharpens (right) or smooths (left) small detail like skin. "
+                                             "(Not included in LUT exports.)"),
         ("grain", "Film grain", 0, 100, "Adds film-like noise. (Not included in LUT exports.)"),
         ("vignette", "Vignette", 0, 100, "Darkens the corners. (Not included in LUT exports.)"),
     ]),
@@ -94,23 +125,23 @@ def _preset(**changes):
 
 PRESETS = {
     "Original": _preset(),
-    "Faded Film": _preset(contrast=15, fade=35, warmth=10, saturation=-15,
+    "Faded Film": _preset(contrast=7, fade=35, warmth=12, saturation=-14,
                           shadow_hue=190, shadow_amt=30, highlight_hue=35,
                           highlight_amt=25, grain=30, vignette=20),
-    "Golden Hour": _preset(exposure=5, contrast=10, warmth=45, tint=8, saturation=10,
+    "Golden Hour": _preset(exposure=12, contrast=6, warmth=55, tint=23, saturation=14,
                            highlight_hue=40, highlight_amt=40, vignette=25),
-    "Moody Teal": _preset(exposure=-10, contrast=30, fade=10, warmth=-10, saturation=-25,
+    "Moody Teal": _preset(exposure=-21, contrast=14, fade=10, warmth=-13, saturation=-26,
                           shadow_hue=185, shadow_amt=55, highlight_hue=30,
                           highlight_amt=30, vignette=40),
-    "Clean & Bright": _preset(exposure=15, contrast=-10, fade=8, warmth=5,
-                              saturation=-5, highlight_hue=50, highlight_amt=10),
-    "Vintage 70s": _preset(contrast=5, fade=30, warmth=35, tint=10, saturation=-20,
+    "Clean & Bright": _preset(exposure=32, contrast=-11, fade=8, warmth=7,
+                              saturation=-4, highlight_hue=50, highlight_amt=10),
+    "Vintage 70s": _preset(contrast=3, fade=30, warmth=43, tint=15, saturation=-18,
                            shadow_hue=140, shadow_amt=30, highlight_hue=45,
                            highlight_amt=35, grain=40, vignette=35),
-    "Cool Winter": _preset(exposure=8, contrast=5, warmth=-35, saturation=-15, fade=10,
+    "Cool Winter": _preset(exposure=18, contrast=4, warmth=-45, saturation=-17, fade=10,
                            shadow_hue=220, shadow_amt=25, highlight_hue=200,
                            highlight_amt=15),
-    "Black & White Matte": _preset(saturation=-100, contrast=25, fade=20,
+    "Black & White Matte": _preset(saturation=-100, contrast=11, fade=20,
                                    grain=35, vignette=30),
 }
 
@@ -118,43 +149,51 @@ PRESETS = {
 # --------------------------------------------------------------------------
 # The filter math (works on float RGB values from 0 to 1)
 # --------------------------------------------------------------------------
+#
+# The sliders are photofilter.py's controls (the ones tune.py and camera.py use), so a
+# CS180 look renders the same here as there. Filter Studio adds a few steps after them:
+# split toning, fade, overall strength, grain and vignette.
 
 LUMA = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+_IDENTITY = {"light": pf.GRID, "rgb": np.stack([pf.GRID] * 3), "zones": np.zeros((5, 3), np.float32)}
 
 
 def hue_to_rgb(hue):
     return np.array(colorsys.hsv_to_rgb((hue % 360) / 360.0, 1.0, 1.0), dtype=np.float32)
 
 
-def apply_color(x, p):
-    """The slider color changes. Works on an image (H, W, 3) or colors (N, 3)."""
-    x = x.astype(np.float32, copy=True)
+def to_controls(p, extras=None):
+    """Slider values -> photofilter controls. extras: a look's zones and HSL (no sliders for those)."""
+    zones = (extras or {}).get("zones") or [0.0] * 5
+    return dict(strength=p["match_amt"] / 100, tone=p["match_light"] / 100, color=p["match_color"] / 100,
+                exposure=p["exposure"] / 50, temperature=p["warmth"] / 100, tint=-p["tint"] / 100,
+                contrast=p["contrast"] / 200, saturation=1 + p["saturation"] / 100,
+                vibrance=p["vibrance"] / 200, clarity=p["clarity"] / 200, texture=p["texture"] / 200,
+                zones=list(zones))
 
-    # Brightness: up to +/- 2 stops
-    x *= 2.0 ** (p["exposure"] / 50.0)
-    x = np.clip(x, 0, 1)
 
-    # Contrast: S-curve for more, flatten toward grey for less
-    c = p["contrast"] / 100.0
-    if c > 0:
-        s_curve = x * x * (3 - 2 * x)
-        x = x + (s_curve - x) * c
-    elif c < 0:
-        x = 0.5 + (x - 0.5) * (1 + c * 0.7)
+def from_controls(c):
+    """photofilter controls -> slider values (the inverse of to_controls, rounded to whole steps)."""
+    r = lambda v: max(-100, min(100, round(v)))
+    return dict(match_amt=round(100 * c.get("strength", .85)), match_light=round(100 * c.get("tone", .85)),
+                match_color=round(100 * c.get("color", .80)), exposure=r(50 * c.get("exposure", 0)),
+                warmth=r(100 * c.get("temperature", 0)), tint=r(-100 * c.get("tint", 0)),
+                contrast=r(200 * c.get("contrast", 0)), saturation=r(100 * (c.get("saturation", 1) - 1)),
+                vibrance=r(200 * c.get("vibrance", 0)), clarity=r(200 * c.get("clarity", 0)),
+                texture=r(200 * c.get("texture", 0)))
 
-    # Warmth (orange <-> blue) and tint (magenta <-> green)
-    w = p["warmth"] / 100.0 * 0.12
-    x[..., 0] += w
-    x[..., 2] -= w
-    t = p["tint"] / 100.0 * 0.10
-    x[..., 1] -= t
-    x[..., 0] += t / 2
-    x[..., 2] += t / 2
 
-    # Saturation
-    lum = (x @ LUMA)[..., None]
-    x = lum + (x - lum) * (1 + p["saturation"] / 100.0)
+def grade_look(x, p, match=None):
+    """The photofilter part, per pixel: matched look, then its controls (no clarity/texture).
+    match = (fitted_model or None, extras or None) or None."""
+    model, extras = match if match is not None else (None, None)
+    return pf.render(x, model if model is not None else _IDENTITY, to_controls(p, extras),
+                     (extras or {}).get("hsl"), spatial=False)
 
+
+def finish(orig, y, p):
+    """Filter Studio's own per-pixel steps after photofilter: split toning, fade, overall strength."""
+    x = np.clip(y, 0, 1)
     # Split toning: one color in the shadows, another in the highlights.
     # The tint colors are made brightness-neutral so they only shift hue.
     lum = np.clip((x @ LUMA)[..., None], 0, 1)
@@ -167,28 +206,20 @@ def apply_color(x, p):
             col = hue_to_rgb(p[hue_key])
             col = col - col @ LUMA
             x = x + amt * weight * col
-
     # Fade: lift the blacks for a matte look
     f = p["fade"] / 100.0 * 0.30
-    x = f + np.clip(x, 0, 1) * (1 - f)
-    return np.clip(x, 0, 1)
+    x = np.clip(f + np.clip(x, 0, 1) * (1 - f), 0, 1)
+    return orig + (x - orig) * (p["strength"] / 100.0)
 
 
 def grade(x, p, match=None):
-    """Every per-pixel step: matched look -> sliders -> overall strength.
-    match = (matcher, fitted_model) or None. This is what a LUT can hold."""
+    """Every per-pixel step. This is what a LUT can hold."""
     orig = x.astype(np.float32)
-    y = orig
-    if match is not None and match[1] is not None and p["match_amt"]:
-        matcher, model = match
-        looked = matcher.apply(y, model, p["match_light"] / 100.0, p["match_color"] / 100.0)
-        y = np.clip(y + (p["match_amt"] / 100.0) * (looked - y), 0, 1)
-    y = apply_color(y, p)
-    return orig + (y - orig) * (p["strength"] / 100.0)
+    return finish(orig, grade_look(orig, p, match), p)
 
 
 def apply_effects(x, p):
-    """Effects that depend on where a pixel is (cannot go into a LUT)."""
+    """Grain and vignette: effects that depend on where a pixel is (cannot go into a LUT)."""
     h, w = x.shape[:2]
 
     v = p["vignette"] / 100.0
@@ -215,12 +246,16 @@ def apply_effects(x, p):
 
 
 def render(img_uint8, p, match=None, chunk=512):
-    """Full render. Per-pixel steps run in strips so big photos don't use too much memory."""
+    """Full render. Per-pixel steps run in strips so big photos don't use too much memory;
+    clarity and texture run on the whole image in between (as in photofilter.render)."""
     h = img_uint8.shape[0]
-    out = np.empty(img_uint8.shape, dtype=np.float32)
+    y = np.empty(img_uint8.shape, dtype=np.float32)
     for y0 in range(0, h, chunk):
-        out[y0:y0 + chunk] = grade(img_uint8[y0:y0 + chunk].astype(np.float32) / 255.0, p, match)
-    out = apply_effects(np.clip(out, 0, 1), p)
+        y[y0:y0 + chunk] = grade_look(img_uint8[y0:y0 + chunk].astype(np.float32) / 255.0, p, match)
+    y = pf.apply_detail(y, to_controls(p))
+    for y0 in range(0, h, chunk):
+        y[y0:y0 + chunk] = finish(img_uint8[y0:y0 + chunk].astype(np.float32) / 255.0, y[y0:y0 + chunk], p)
+    out = apply_effects(np.clip(y, 0, 1), p)
     return (out * 255 + 0.5).astype(np.uint8)
 
 
@@ -255,28 +290,6 @@ def make_sample_image(w=900, h=600):
 # "Match a photo": copy the look of a reference picture
 # --------------------------------------------------------------------------
 #
-# Uses photofilter.py from the CS180 project (../filters/), the engine behind
-# camera.py, apply_filter.py and the website (from the "Reference Lab RAW Style
-# Matching" notebook):
-#   1. light curve: match 25 brightness quantiles of the photo to the reference
-#   2. RGB curves: match each color channel's quantiles (color part only)
-#   3. zone offsets: mean color difference in 5 tonal zones (blacks..whites)
-# A reference is stored only as its statistics, so it works on any photo:
-# the curves are refitted to whichever photo you're editing.
-
-FILTERS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "filters")
-LOOKS_DIR = os.path.join(FILTERS_DIR, "looks")
-
-if FILTERS_DIR not in sys.path:
-    sys.path.insert(0, FILTERS_DIR)
-try:
-    import photofilter as pf
-except ImportError as exc:
-    print(f"Filter Studio needs the CS180 filters/ folder next to it and its packages ({exc}).\n"
-          "Install them with:\n\n    pip3 install numpy scipy pillow\n")
-    sys.exit(1)
-
-
 class Matcher:
     """Reference matching, done by photofilter.py."""
 
@@ -293,24 +306,24 @@ class Matcher:
         return pf.apply_model(x.astype(np.float32), model, tone, color)
 
 
+def look_extras(look):
+    """A CS180 look's settings that have no slider here: tonal zone lifts and the HSL mixer."""
+    zones = look.get("controls", {}).get("zones") or [0.0] * 5
+    hsl = look.get("hsl") or {}
+    extras = {}
+    if any(zones):
+        extras["zones"] = [float(z) for z in zones]
+    if any(any(v) for v in hsl.values()):
+        extras["hsl"] = hsl
+    return extras or None
+
+
 def recipe_from_project_look(look):
-    """Turn a CS180 looks/*.json filter into Filter Studio settings + reference stats.
-    Only the main controls carry over (not HSL, zones, regions, clarity or texture)."""
-    c = look.get("controls", {})
+    """Turn a CS180 looks/*.json filter into Filter Studio settings, reference stats and extras.
+    Region settings (subject/background) aren't used: like camera.py, the whole photo gets the global grade."""
     settings = dict(DEFAULTS)
-    settings.update(
-        match_amt=round(100 * c.get("strength", .85)),
-        match_light=round(100 * c.get("tone", .85)),
-        match_color=round(100 * c.get("color", .80)),
-        exposure=max(-100, min(100, round(50 * c.get("exposure", 0)))),
-        warmth=max(-100, min(100, round(100 * c.get("temperature", 0)))),
-        tint=max(-100, min(100, round(100 * c.get("tint", 0)))),
-        contrast=max(-100, min(100, round(200 * c.get("contrast", 0)))),
-        saturation=max(-100, min(100, round(100 * (c.get("saturation", 1) - 1)))),
-    )
-    return settings, look["stats"]["global"], look.get("name", "look")
-
-
+    settings.update(from_controls(look.get("controls", {})))
+    return settings, look["stats"]["global"], look.get("name", "look"), look_extras(look)
 
 
 # --------------------------------------------------------------------------
@@ -327,6 +340,8 @@ MATCH_KEYS = [k for k, *_ in MATCH_SLIDERS]
 RANGES = {k: (lo, hi) for _, items in SLIDERS for k, _l, lo, hi, _h in items}
 RANGES.update({k: (lo, hi) for k, _l, lo, hi, _h in MATCH_SLIDERS})
 PERCENT_KEYS = {"strength", *MATCH_KEYS}
+RECIPE_FORMAT = "filter-studio-2"       # -2: sliders are photofilter's controls; -1 recipes used older maths
+OLD_RECIPE_NOTE = "brightness, contrast, warmth and tint work a little differently now"
 DEFAULT_HINT = ("Tip: hold Space (or Compare) to see the original  ·  "
                 "double-click a slider's name to reset it  ·  click a preset to start")
 
@@ -402,6 +417,7 @@ class FilterStudio:
         self.matcher = Matcher()
         self.match_stats = None
         self.match_model = None
+        self.match_extras = None        # a CS180 look's zones / HSL (no sliders for those)
         self.match_name = None
         self.ref_thumb_pil = None
         self.source = None              # full-size PIL photo
@@ -730,7 +746,10 @@ class FilterStudio:
         return {k: float(round(v.get())) for k, v in self.vars.items()}
 
     def match(self):
-        return (self.matcher, self.match_model) if self.match_model is not None else None
+        """(fitted model, extras) for grade() and render(), or None."""
+        if self.match_model is None and self.match_extras is None:
+            return None
+        return (self.match_model, self.match_extras)
 
     def load_params(self, p):
         for k, v in DEFAULTS.items():
@@ -788,7 +807,8 @@ class FilterStudio:
 
     # --------------------------------------------------------------- history
     def _snapshot(self):
-        return (tuple(sorted(self.params().items())), self.match_stats, self.match_name, self.ref_thumb_pil)
+        return (tuple(sorted(self.params().items())), self.match_stats, self.match_name, self.ref_thumb_pil,
+                self.match_extras)
 
     def _schedule_history(self):
         if self._restoring:
@@ -831,7 +851,7 @@ class FilterStudio:
             self._flash("Redo")
 
     def _restore(self, snap):
-        params, stats, name, thumb = snap
+        params, stats, name, thumb, extras = snap
         self._restoring = True
         try:
             self.load_params(dict(params))
@@ -839,7 +859,7 @@ class FilterStudio:
                 if stats is None:
                     self.remove_reference(quiet=True)
                 else:
-                    self._set_reference(stats, name, thumb, quiet=True)
+                    self._set_reference(stats, name, thumb, quiet=True, extras=extras)
         finally:
             self._restoring = False
         self._update_undo_buttons()
@@ -866,8 +886,9 @@ class FilterStudio:
         thumb.thumbnail((SIDEBAR_W - 60, 180), Image.LANCZOS)
         self._set_reference(stats, os.path.splitext(os.path.basename(path))[0], thumb)
 
-    def _set_reference(self, stats, name, thumb=None, quiet=False):
+    def _set_reference(self, stats, name, thumb=None, quiet=False, extras=None):
         self.match_stats, self.match_name, self.ref_thumb_pil = stats, name, thumb
+        self.match_extras = extras
         if thumb is not None:
             self._ref_tk = self.ImageTk.PhotoImage(thumb)
             self.ref_img.configure(image=self._ref_tk, text="")
@@ -885,7 +906,7 @@ class FilterStudio:
             self._flash(f"Copying the look of “{name}”. Adjust Look amount, Copy light and Copy colors to taste.")
 
     def remove_reference(self, quiet=False):
-        self.match_stats = self.match_model = self.match_name = self.ref_thumb_pil = None
+        self.match_stats = self.match_model = self.match_name = self.ref_thumb_pil = self.match_extras = None
         self._ref_tk = None
         self._show_match_card()
         self._refresh_thumbs()
@@ -1053,8 +1074,9 @@ class FilterStudio:
         p = self.params()
         export_cube(path, p, self.match())
         notes = []
-        if p["grain"] or p["vignette"]:
-            notes.append("Grain and vignette can't be stored in a LUT, so add those in your editing app.")
+        if p["grain"] or p["vignette"] or p["clarity"] or p["texture"]:
+            notes.append("Clarity, fine detail, grain and vignette can't be stored in a LUT, "
+                         "so add those in your editing app.")
         if self.match_model is not None:
             notes.append(f"The matched look was fitted to “{self.photo_name}”. It's a fixed LUT, "
                          "so it works best on photos with similar lighting.")
@@ -1071,9 +1093,11 @@ class FilterStudio:
                          filetypes=[("Filter recipe", "*.json")])
         if not path:
             return
-        recipe = {"format": "filter-studio-1", "settings": self.params()}
+        recipe = {"format": RECIPE_FORMAT, "settings": self.params()}
         if self.match_stats is not None:
             recipe["match"] = {"name": self.match_name, "stats": self.match_stats}
+            if self.match_extras:
+                recipe["match"]["extras"] = self.match_extras
         with open(path, "w") as fh:
             json.dump(recipe, fh, indent=2)
         self._flash(f"Saved recipe {os.path.basename(path)}")
@@ -1089,20 +1113,23 @@ class FilterStudio:
                 data = json.load(fh)
             name = os.path.splitext(os.path.basename(path))[0]
             if data.get("format") == "photofilter-1":           # CS180 project look
-                settings, stats, name = recipe_from_project_look(data)
+                settings, stats, name, extras = recipe_from_project_look(data)
                 self.load_params(settings)
-                self._set_reference(stats, name, self._look_thumb(data, path), quiet=True)
+                self._set_reference(stats, name, self._look_thumb(data, path), quiet=True, extras=extras)
                 self._select_tile("Original")
-                self._flash(f"Loaded CS180 look “{name}” (main controls only; HSL, zones, regions, "
-                            "clarity and texture aren't carried over).", 7000)
+                self._flash(f"Loaded CS180 look “{name}”.")
                 return
             settings = data.get("settings", data)                # new or older recipe files
             self.load_params(settings)
+            old = data.get("format") == "filter-studio-1"
             if "match" in data:
-                self._set_reference(data["match"]["stats"], data["match"].get("name") or name, quiet=True)
+                self._set_reference(data["match"]["stats"], data["match"].get("name") or name, quiet=True,
+                                    extras=data["match"].get("extras"))
             elif self.match_stats is not None:
                 self.remove_reference(quiet=True)
-            self._flash(f"Loaded recipe {os.path.basename(path)}")
+            self._flash(f"Loaded recipe {os.path.basename(path)}" +
+                        (f" (made with an older Filter Studio: {OLD_RECIPE_NOTE})" if old else ""),
+                        8000 if old else 4000)
         except Exception as exc:
             self._info("Couldn't load recipe", str(exc), True)
 

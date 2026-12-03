@@ -13,10 +13,10 @@
   const DEFAULTS = {
     match_amt: 85, match_light: 85, match_color: 80,
     exposure: 0, contrast: 0, fade: 0,
-    warmth: 0, tint: 0, saturation: 0,
+    warmth: 0, tint: 0, saturation: 0, vibrance: 0,
     shadow_hue: 200, shadow_amt: 0,
     highlight_hue: 40, highlight_amt: 0,
-    grain: 0, vignette: 0,
+    clarity: 0, texture: 0, grain: 0, vignette: 0,
     strength: 100,
   };
 
@@ -36,6 +36,7 @@
       ['warmth', 'Warmth', -100, 100, 'Right = golden/orange. Left = cool/blue.'],
       ['tint', 'Tint', -100, 100, 'Right = pink/magenta. Left = green.'],
       ['saturation', 'Saturation', -100, 100, 'How colorful. All the way left = black & white.'],
+      ['vibrance', 'Vibrance', -100, 100, 'Like saturation, but mostly boosts the dull colors.'],
     ]],
     ['Color grading', [
       ['shadow_hue', 'Shadow color', 0, 360, 'Pick a color for the DARK parts of the photo.'],
@@ -43,7 +44,9 @@
       ['highlight_hue', 'Highlight color', 0, 360, 'Pick a color for the BRIGHT parts of the photo.'],
       ['highlight_amt', 'Highlight amount', 0, 100, 'How strongly to tint the bright parts.'],
     ]],
-    ['Texture', [
+    ['Detail & effects', [
+      ['clarity', 'Clarity', -100, 100, 'Right = crisper, punchier detail. Left = soft and dreamy. (Not included in LUT exports.)'],
+      ['texture', 'Fine detail', -100, 100, 'Sharpens (right) or smooths (left) small detail like skin. (Not included in LUT exports.)'],
       ['grain', 'Film grain', 0, 100, 'Adds film-like noise. (Not included in LUT exports.)'],
       ['vignette', 'Vignette', 0, 100, 'Darkens the corners. (Not included in LUT exports.)'],
     ]],
@@ -58,19 +61,19 @@
 
   const PRESETS = {
     'Original': preset(),
-    'Faded Film': preset({ contrast: 15, fade: 35, warmth: 10, saturation: -15, shadow_hue: 190, shadow_amt: 30,
+    'Faded Film': preset({ contrast: 7, fade: 35, warmth: 12, saturation: -14, shadow_hue: 190, shadow_amt: 30,
                            highlight_hue: 35, highlight_amt: 25, grain: 30, vignette: 20 }),
-    'Golden Hour': preset({ exposure: 5, contrast: 10, warmth: 45, tint: 8, saturation: 10,
+    'Golden Hour': preset({ exposure: 12, contrast: 6, warmth: 55, tint: 23, saturation: 14,
                             highlight_hue: 40, highlight_amt: 40, vignette: 25 }),
-    'Moody Teal': preset({ exposure: -10, contrast: 30, fade: 10, warmth: -10, saturation: -25,
+    'Moody Teal': preset({ exposure: -21, contrast: 14, fade: 10, warmth: -13, saturation: -26,
                            shadow_hue: 185, shadow_amt: 55, highlight_hue: 30, highlight_amt: 30, vignette: 40 }),
-    'Clean & Bright': preset({ exposure: 15, contrast: -10, fade: 8, warmth: 5, saturation: -5,
+    'Clean & Bright': preset({ exposure: 32, contrast: -11, fade: 8, warmth: 7, saturation: -4,
                                highlight_hue: 50, highlight_amt: 10 }),
-    'Vintage 70s': preset({ contrast: 5, fade: 30, warmth: 35, tint: 10, saturation: -20, shadow_hue: 140,
+    'Vintage 70s': preset({ contrast: 3, fade: 30, warmth: 43, tint: 15, saturation: -18, shadow_hue: 140,
                             shadow_amt: 30, highlight_hue: 45, highlight_amt: 35, grain: 40, vignette: 35 }),
-    'Cool Winter': preset({ exposure: 8, contrast: 5, warmth: -35, saturation: -15, fade: 10,
+    'Cool Winter': preset({ exposure: 18, contrast: 4, warmth: -45, saturation: -17, fade: 10,
                             shadow_hue: 220, shadow_amt: 25, highlight_hue: 200, highlight_amt: 15 }),
-    'Black & White Matte': preset({ saturation: -100, contrast: 25, fade: 20, grain: 35, vignette: 30 }),
+    'Black & White Matte': preset({ saturation: -100, contrast: 11, fade: 20, grain: 35, vignette: 30 }),
   };
 
   // -------------------------------------------------------------------- helpers
@@ -309,34 +312,111 @@
   }
 
   // ------------------------------------------------------------- the grader
-  /** Returns grade(r, g, b, out): every per-pixel step (what a LUT can hold). */
-  function makeGrader(p, model) {
-    const expMul = Math.pow(2, p.exposure / 50);
-    const c = p.contrast / 100;
-    const w = p.warmth / 100 * 0.12, t = p.tint / 100 * 0.10;
-    const sat = 1 + p.saturation / 100;
-    const neutral = col => {
-      const l = col[0] * LUMA_R + col[1] * LUMA_G + col[2] * LUMA_B;
-      return [col[0] - l, col[1] - l, col[2] - l];
+  // The sliders are photofilter.py's controls (the ones tune.py and camera.py use), so a CS180 look
+  // renders the same here as there. Filter Studio adds split toning, fade, overall strength, grain
+  // and vignette after them. filter_studio/tests/test_parity.py checks this against photofilter.py.
+
+  /** Slider values -> photofilter controls. extras: a look's zones and HSL (no sliders for those). */
+  function toControls(p, extras) {
+    const zones = (extras && extras.zones) || [0, 0, 0, 0, 0];
+    return {
+      strength: p.match_amt / 100, tone: p.match_light / 100, color: p.match_color / 100,
+      exposure: p.exposure / 50, temperature: p.warmth / 100, tint: -p.tint / 100,
+      contrast: p.contrast / 200, saturation: 1 + p.saturation / 100, vibrance: p.vibrance / 200,
+      clarity: p.clarity / 200, texture: p.texture / 200, zones: zones.slice(),
     };
-    const shAmt = p.shadow_amt / 100 * 0.35, sh = neutral(hueToRgb(p.shadow_hue));
-    const hiAmt = p.highlight_amt / 100 * 0.35, hi = neutral(hueToRgb(p.highlight_hue));
-    const f = p.fade / 100 * 0.30;
-    const k = p.strength / 100;
-    const useMatch = !!(model && p.match_amt);
-    const mAmt = p.match_amt / 100, mTone = p.match_light / 100, mColor = p.match_color / 100;
-    const L = useMatch ? model.light : null;
-    const R0 = useMatch ? model.rgb[0] : null, R1 = useMatch ? model.rgb[1] : null, R2 = useMatch ? model.rgb[2] : null;
-    const Z = useMatch ? model.zones : null;
-    const zw = new Float64Array(5);
+  }
 
-    return function grade(r0, g0, b0, out) {
+  /** photofilter controls -> slider values (the inverse of toControls, rounded to whole steps). */
+  function fromControls(c) {
+    const r = v => Math.max(-100, Math.min(100, Math.round(v)));
+    return {
+      match_amt: Math.round(100 * (c.strength ?? 0.85)), match_light: Math.round(100 * (c.tone ?? 0.85)),
+      match_color: Math.round(100 * (c.color ?? 0.80)), exposure: r(50 * (c.exposure || 0)),
+      warmth: r(100 * (c.temperature || 0)), tint: r(-100 * (c.tint || 0)),
+      contrast: r(200 * (c.contrast || 0)), saturation: r(100 * ((c.saturation ?? 1) - 1)),
+      vibrance: r(200 * (c.vibrance || 0)), clarity: r(200 * (c.clarity || 0)), texture: r(200 * (c.texture || 0)),
+    };
+  }
+
+  // photofilter.srgb_decode / srgb_encode (negative values become 0, as there)
+  function srgbDecode(v) {
+    if (v <= 0) return 0;
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  }
+  function srgbEncode(v) {
+    if (v <= 0) return 0;
+    return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  }
+
+  // photofilter.hsl_mixer (matplotlib's rgb_to_hsv / hsv_to_rgb), on one pixel
+  const HUE_CENTERS = [0, 30, 60, 120, 180, 240, 280, 320].map(h => h / 360);
+  const HSL_BANDS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'];
+  function makeHslMixer(hsl) {
+    const bands = HSL_BANDS.map(n => (hsl && hsl[n]) || [0, 0, 0]);
+    if (!bands.some(b => b[0] || b[1] || b[2])) return null;
+    const sigma = 24 / 360;
+    return function (r, g, b, out) {
+      r = clamp01(r); g = clamp01(g); b = clamp01(b);
+      const v = Math.max(r, g, b), delta = v - Math.min(r, g, b);
+      let s = v > 0 ? delta / v : 0, h = 0;
+      if (delta > 0) {
+        if (r === v) h = (g - b) / delta;
+        if (g === v) h = 2 + (b - r) / delta;
+        if (b === v) h = 4 + (r - g) / delta;
+        h = (((h / 6) % 1) + 1) % 1;
+      }
+      let dh = 0, ds = 0, dv = 0, total = 0;
+      for (let k = 0; k < 8; k++) {
+        let d = Math.abs((((h - HUE_CENTERS[k] + 0.5) % 1) + 1) % 1 - 0.5);
+        const w = Math.exp(-0.5 * (d / sigma) * (d / sigma));
+        dh += w * bands[k][0] / 360; ds += w * bands[k][1]; dv += w * bands[k][2]; total += w;
+      }
+      total = Math.max(total, 1e-6);
+      const neutral = clamp01(s / 0.15);
+      h = ((((h + dh / total * neutral) % 1) + 1) % 1);
+      s = clamp01(s * (1 + ds / total));
+      const vv = clamp01(v + dv / total * neutral);
+      // hsv -> rgb
+      const h6 = h * 6, i = Math.floor(h6), f = h6 - i;
+      const pp = vv * (1 - s), q = vv * (1 - s * f), t = vv * (1 - s * (1 - f));
+      switch (((i % 6) + 6) % 6) {
+        case 0: out[0] = vv; out[1] = t; out[2] = pp; break;
+        case 1: out[0] = q; out[1] = vv; out[2] = pp; break;
+        case 2: out[0] = pp; out[1] = vv; out[2] = t; break;
+        case 3: out[0] = pp; out[1] = q; out[2] = vv; break;
+        case 4: out[0] = t; out[1] = pp; out[2] = vv; break;
+        default: out[0] = vv; out[1] = pp; out[2] = q;
+      }
+      if (s === 0) { out[0] = out[1] = out[2] = vv; }
+      return out;
+    };
+  }
+
+  /**
+   * The per-pixel filter in two parts:
+   *   look(r, g, b, out): photofilter.render without clarity/texture (matched look + its controls)
+   *   finish(r0, g0, b0, r, g, b, out): split toning, fade and overall strength (r0.. = original)
+   * model = fitted matched look (may be null), optionally with .extras = { zones, hsl } from a CS180 look.
+   */
+  function makeStages(p, model) {
+    const extras = (model && model.extras) || null;
+    const c = toControls(p, extras);
+    const useModel = !!(model && model.light);
+    const L = useModel ? model.light : null, Z = useModel ? model.zones : null;
+    const R0 = useModel ? model.rgb[0] : null, R1 = useModel ? model.rgb[1] : null, R2 = useModel ? model.rgb[2] : null;
+    const expMul = Math.pow(2, c.exposure);
+    const mulR = 1 + c.temperature * 0.15, mulG = 1 + c.tint * 0.10, mulB = 1 - c.temperature * 0.15;
+    const lifts = c.zones, useZones = lifts.some(v => v);
+    const hsl = makeHslMixer(extras && extras.hsl);
+    const zw = new Float64Array(5), tmp = new Float64Array(3);
+
+    function look(r0, g0, b0, out) {
       let r = r0, g = g0, b = b0;
-
-      if (useMatch) {
-        // photofilter.apply_model: light curve, colour curves, zone offsets
+      if (useModel) {
+        // photofilter.apply_model: light curve, colour curves, zone offsets; then blend by strength
         const y = r * LUMA_R + g * LUMA_G + b * LUMA_B;
-        const s = mTone * (interpGrid(y, L) - y);
+        const s = c.tone * (interpGrid(y, L) - y);
         const br = r + s, bg = g + s, bb = b + s;
         let dr = interpGrid(clamp01(br), R0) - br;
         let dg = interpGrid(clamp01(bg), R1) - bg;
@@ -346,41 +426,121 @@
         zoneWeights(clamp01(br * LUMA_R + bg * LUMA_G + bb * LUMA_B), zw);
         let or = 0, og = 0, ob = 0;
         for (let z = 0; z < 5; z++) { or += zw[z] * Z[z][0]; og += zw[z] * Z[z][1]; ob += zw[z] * Z[z][2]; }
-        const lr = br + mColor * (0.65 * dr + 0.35 * or);
-        const lg = bg + mColor * (0.65 * dg + 0.35 * og);
-        const lb = bb + mColor * (0.65 * db + 0.35 * ob);
-        r = clamp01(r + mAmt * (lr - r)); g = clamp01(g + mAmt * (lg - g)); b = clamp01(b + mAmt * (lb - b));
+        // (render's per-region exposure step, an sRGB round trip, turns negatives into 0 before the blend)
+        const lr = Math.max(0, br + c.color * (0.65 * dr + 0.35 * or));
+        const lg = Math.max(0, bg + c.color * (0.65 * dg + 0.35 * og));
+        const lb = Math.max(0, bb + c.color * (0.65 * db + 0.35 * ob));
+        r += c.strength * (lr - r); g += c.strength * (lg - g); b += c.strength * (lb - b);
       }
+      // Exposure, in linear light
+      r = srgbEncode(srgbDecode(r) * expMul); g = srgbEncode(srgbDecode(g) * expMul); b = srgbEncode(srgbDecode(b) * expMul);
+      // Temperature and tint
+      r *= mulR; g *= mulG; b *= mulB;
+      // Tonal zone lifts
+      if (useZones) {
+        zoneWeights(clamp01(r * LUMA_R + g * LUMA_G + b * LUMA_B), zw);
+        let lift = 0;
+        for (let z = 0; z < 5; z++) lift += zw[z] * lifts[z];
+        r += lift; g += lift; b += lift;
+      }
+      // Contrast around mid grey
+      r = (r - 0.5) * (1 + c.contrast) + 0.5; g = (g - 0.5) * (1 + c.contrast) + 0.5; b = (b - 0.5) * (1 + c.contrast) + 0.5;
+      // Saturation and vibrance
+      const y = r * LUMA_R + g * LUMA_G + b * LUMA_B;
+      const sat = clamp01(Math.max(r, g, b) - Math.min(r, g, b));
+      const k = c.saturation + c.vibrance * (1 - sat);
+      r = y + (r - y) * k; g = y + (g - y) * k; b = y + (b - y) * k;
+      // HSL mixer
+      if (hsl) { hsl(r, g, b, tmp); r = tmp[0]; g = tmp[1]; b = tmp[2]; }
+      out[0] = r; out[1] = g; out[2] = b;
+      return out;
+    }
 
-      // Brightness
-      r = clamp01(r * expMul); g = clamp01(g * expMul); b = clamp01(b * expMul);
-      // Contrast
-      if (c > 0) {
-        r += (r * r * (3 - 2 * r) - r) * c; g += (g * g * (3 - 2 * g) - g) * c; b += (b * b * (3 - 2 * b) - b) * c;
-      } else if (c < 0) {
-        const m = 1 + c * 0.7;
-        r = 0.5 + (r - 0.5) * m; g = 0.5 + (g - 0.5) * m; b = 0.5 + (b - 0.5) * m;
-      }
-      // Warmth and tint
-      r += w + t / 2; b += -w + t / 2; g -= t;
-      // Saturation
-      let lum = r * LUMA_R + g * LUMA_G + b * LUMA_B;
-      r = lum + (r - lum) * sat; g = lum + (g - lum) * sat; b = lum + (b - lum) * sat;
+    const neutral = col => {
+      const l = col[0] * LUMA_R + col[1] * LUMA_G + col[2] * LUMA_B;
+      return [col[0] - l, col[1] - l, col[2] - l];
+    };
+    const shAmt = p.shadow_amt / 100 * 0.35, sh = neutral(hueToRgb(p.shadow_hue));
+    const hiAmt = p.highlight_amt / 100 * 0.35, hi = neutral(hueToRgb(p.highlight_hue));
+    const f = p.fade / 100 * 0.30;
+    const kS = p.strength / 100;
+
+    function finish(r0, g0, b0, r, g, b, out) {
+      r = clamp01(r); g = clamp01(g); b = clamp01(b);
       // Split toning
-      lum = clamp01(r * LUMA_R + g * LUMA_G + b * LUMA_B);
+      const lum = clamp01(r * LUMA_R + g * LUMA_G + b * LUMA_B);
       if (shAmt) { const a = shAmt * (1 - lum) * (1 - lum); r += a * sh[0]; g += a * sh[1]; b += a * sh[2]; }
       if (hiAmt) { const a = hiAmt * lum * lum; r += a * hi[0]; g += a * hi[1]; b += a * hi[2]; }
       // Fade
       r = clamp01(f + clamp01(r) * (1 - f)); g = clamp01(f + clamp01(g) * (1 - f)); b = clamp01(f + clamp01(b) * (1 - f));
       // Overall strength
-      out[0] = r0 + (r - r0) * k; out[1] = g0 + (g - g0) * k; out[2] = b0 + (b - b0) * k;
+      out[0] = r0 + (r - r0) * kS; out[1] = g0 + (g - g0) * kS; out[2] = b0 + (b - b0) * kS;
       return out;
+    }
+
+    return { look, finish, controls: c, spatial: !!(c.clarity || c.texture) };
+  }
+
+  /** Returns grade(r, g, b, out): every per-pixel step (what a LUT can hold). */
+  function makeGrader(p, model) {
+    const S = makeStages(p, model), mid = new Float64Array(3);
+    return function grade(r, g, b, out) {
+      S.look(r, g, b, mid);
+      return S.finish(r, g, b, mid[0], mid[1], mid[2], out);
     };
   }
 
+  // scipy.ndimage.gaussian_filter(y, sigma, mode='reflect', truncate=4), separable
+  function gaussianBlur(src, w, h, sigma) {
+    const rad = Math.floor(4 * sigma + 0.5), k = new Float64Array(2 * rad + 1);
+    let sum = 0;
+    for (let i = -rad; i <= rad; i++) { k[i + rad] = Math.exp(-0.5 * (i / sigma) * (i / sigma)); sum += k[i + rad]; }
+    for (let i = 0; i < k.length; i++) k[i] /= sum;
+    const reflect = (i, n) => {              // ... c b a | a b c ... | c b a ...
+      const period = 2 * n;
+      i = ((i % period) + period) % period;
+      return i < n ? i : period - 1 - i;
+    };
+    const tmp = new Float64Array(w * h), out = new Float64Array(w * h);
+    const idx = new Int32Array(Math.max(w, h) + 2 * rad);
+    for (let x = -rad; x < w + rad; x++) idx[x + rad] = reflect(x, w);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        let a = 0;
+        for (let t = 0; t < k.length; t++) a += k[t] * src[row + idx[x + t]];
+        tmp[row + x] = a;
+      }
+    }
+    for (let y = -rad; y < h + rad; y++) idx[y + rad] = reflect(y, h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let a = 0;
+        for (let t = 0; t < k.length; t++) a += k[t] * tmp[idx[y + t] * w + x];
+        out[y * w + x] = a;
+      }
+    }
+    return out;
+  }
+
+  // photofilter.apply_detail: clarity and texture on the whole image (rgb: Float64Array of r,g,b)
+  function applyDetail(rgb, w, h, c) {
+    if (Math.min(w, h) <= 1 || !(c.clarity || c.texture)) return;
+    const n = w * h, edge = Math.max(w, h), y = new Float64Array(n);
+    for (let i = 0; i < n; i++) y[i] = rgb[i * 3] * LUMA_R + rgb[i * 3 + 1] * LUMA_G + rgb[i * 3 + 2] * LUMA_B;
+    for (const [key, scale] of [['clarity', 0.008], ['texture', 0.0012]]) {
+      if (!c[key]) continue;
+      const blur = gaussianBlur(y, w, h, Math.max(0.5, edge * scale));
+      for (let i = 0; i < n; i++) {
+        const d = c[key] * (y[i] - blur[i]);
+        rgb[i * 3] += d; rgb[i * 3 + 1] += d; rgb[i * 3 + 2] += d;
+      }
+    }
+  }
+
   // Bake the per-pixel grade into an n^3 table (red fastest), for fast previews.
-  function bakeTable(p, model, n) {
-    const grade = makeGrader(p, model), px = new Float64Array(3);
+  function bakeTable(p, model, n, gradeFn) {
+    const grade = gradeFn || makeGrader(p, model), px = new Float64Array(3);
     const t = new Float32Array(n * n * n * 3);
     let o = 0;
     for (let bi = 0; bi < n; bi++) for (let gi = 0; gi < n; gi++) for (let ri = 0; ri < n; ri++) {
@@ -451,21 +611,37 @@
   }
 
   /**
-   * Render RGBA bytes (Uint8ClampedArray, w x h). model = fitted matched look or null.
+   * Render RGBA bytes (Uint8ClampedArray, w x h). model = fitted matched look or null (see makeStages).
    * opts.fast = true uses a baked 3D table (for live previews; within ~1/255 of exact).
    */
   function render(src, w, h, p, model, out, opts) {
     out = out || new Uint8ClampedArray(src.length);
     const fast = opts && opts.fast;
-    const px = new Float64Array(3);
-    const exact = fast ? null : makeGrader(p, model);
-    const tg = fast ? tableGrader(bakeTable(p, model, 49), 49) : null;
+    const n = w * h, px = new Float64Array(3);
+    const S = makeStages(p, model);
+    let perPixel;                       // (j, i, px) -> graded pixel j (RGBA index i) into px
+    if (!S.spatial) {
+      const exact = fast ? null : makeGrader(p, model);
+      const tg = fast ? tableGrader(bakeTable(p, model, 49), 49) : null;
+      perPixel = fast ? (j, i, o) => tg(src[i], src[i + 1], src[i + 2], o)
+                      : (j, i, o) => exact(src[i] / 255, src[i + 1] / 255, src[i + 2] / 255, o);
+    } else {
+      // Clarity / texture need the whole image between the look and the finishing steps.
+      const tl = fast ? tableGrader(bakeTable(p, model, 49, S.look), 49) : null;
+      const mid = new Float64Array(n * 3);
+      for (let j = 0, i = 0; j < n; j++, i += 4) {
+        if (fast) tl(src[i], src[i + 1], src[i + 2], px);
+        else S.look(src[i] / 255, src[i + 1] / 255, src[i + 2] / 255, px);
+        mid[j * 3] = px[0]; mid[j * 3 + 1] = px[1]; mid[j * 3 + 2] = px[2];
+      }
+      applyDetail(mid, w, h, S.controls);
+      perPixel = (j, i, o) => S.finish(src[i] / 255, src[i + 1] / 255, src[i + 2] / 255,
+                                       mid[j * 3], mid[j * 3 + 1], mid[j * 3 + 2], o);
+    }
     const v = p.vignette / 100 * 0.6, g = p.grain / 100 * 0.10;
     const F = (v || g) ? fields(w, h) : null;
-    const n = w * h;
     for (let j = 0, i = 0; j < n; j++, i += 4) {
-      if (fast) tg(src[i], src[i + 1], src[i + 2], px);
-      else exact(src[i] / 255, src[i + 1] / 255, src[i + 2] / 255, px);
+      perPixel(j, i, px);
       let r = px[0], gg = px[1], b = px[2];
       r = r < 0 ? 0 : r > 1 ? 1 : r; gg = gg < 0 ? 0 : gg > 1 ? 1 : gg; b = b < 0 ? 0 : b > 1 ? 1 : b;
       if (v) { const m = 1 - v * F.vig[j]; r *= m; gg *= m; b *= m; }
@@ -518,26 +694,29 @@
     return out;
   }
 
-  /** Settings + reference stats from a CS180 looks/*.json file. */
+  /** A CS180 look's settings that have no slider here: tonal zone lifts and the HSL mixer (or null). */
+  function lookExtras(look) {
+    const zones = (look.controls && look.controls.zones) || [0, 0, 0, 0, 0];
+    const hsl = look.hsl || {};
+    const extras = {};
+    if (zones.some(v => v)) extras.zones = zones.slice();
+    if (Object.values(hsl).some(b => b.some(v => v))) extras.hsl = hsl;
+    return Object.keys(extras).length ? extras : null;
+  }
+
+  /**
+   * Settings, reference stats and extras from a CS180 looks/*.json file. Region settings
+   * (subject/background) aren't used: like camera.py, the whole photo gets the global grade.
+   */
   function fromProjectLook(look) {
-    const c = look.controls || {};
-    const r = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
-    const settings = Object.assign({}, DEFAULTS, {
-      match_amt: Math.round(100 * (c.strength ?? 0.85)),
-      match_light: Math.round(100 * (c.tone ?? 0.85)),
-      match_color: Math.round(100 * (c.color ?? 0.80)),
-      exposure: r(50 * (c.exposure || 0), -100, 100),
-      warmth: r(100 * (c.temperature || 0), -100, 100),
-      tint: r(100 * (c.tint || 0), -100, 100),
-      contrast: r(200 * (c.contrast || 0), -100, 100),
-      saturation: r(100 * ((c.saturation ?? 1) - 1), -100, 100),
-    });
-    return { settings, stats: look.stats.global, name: look.name || 'look' };
+    const settings = Object.assign({}, DEFAULTS, fromControls(look.controls || {}));
+    return { settings, stats: look.stats.global, extras: lookExtras(look), name: look.name || 'look' };
   }
 
   global.FilterEngine = {
     DEFAULTS, SLIDERS, MATCH_SLIDERS, HUE_KEYS, PRESETS, FIT_EDGE,
     hueToRgb, rgbToHex, referenceStats, fitModel, makeGrader, render, cubeText, bakeTable,
-    sampleImage, fromProjectLook, _internal: { pchipOnGrid, fitCurve, GRID, QS },
+    sampleImage, fromProjectLook, lookExtras, toControls, fromControls,
+    _internal: { pchipOnGrid, fitCurve, GRID, QS, makeStages, gaussianBlur },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

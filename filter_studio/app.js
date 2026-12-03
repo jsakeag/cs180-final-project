@@ -3,7 +3,8 @@
   'use strict';
 
   const E = window.FilterEngine;
-  const LOOKS = window.BUILTIN_LOOKS || {};
+  const LOOKS = window.BUILTIN_LOOKS || {};   // name -> { stats, extras? }
+  const RECIPE_FORMAT = 'filter-studio-2';     // -2: sliders are photofilter's controls; -1 used older maths
   const $ = id => document.getElementById(id);
 
   const MATCH_KEYS = E.MATCH_SLIDERS.map(s => s[0]);
@@ -22,8 +23,8 @@
     preview: null,         // { data, w, h }
     previewOut: null,
     thumbData: null,       // square THUMB_PX crop
-    match: null,           // { stats, name, kind: 'photo' | 'look', thumbURL }
-    model: null,           // match fitted to the current photo
+    match: null,           // { stats, extras, name, kind: 'photo' | 'look', thumbURL }
+    model: null,           // match fitted to the current photo, with .extras (a look's zones / HSL)
     lookModels: {},        // built-in looks fitted to the current photo
     activePreset: 'Original',
     comparing: false,
@@ -268,7 +269,7 @@
       draw(tile, Object.assign({}, E.PRESETS[name], keep), state.model);
     }
     for (const [name, tile] of Object.entries(ui.lookTiles)) {
-      draw(tile, state.params, state.lookModels[name]);
+      draw(tile, state.params, withExtras(state.lookModels[name], LOOKS[name].extras));
     }
   }
   const scheduleThumbs = debounce(refreshThumbs, 250);
@@ -280,16 +281,30 @@
       flash(`Removed the “${name}” look.`);
       return;
     }
-    setMatch({ stats: LOOKS[name], name, kind: 'look', thumbURL: null });
+    setMatch(builtinMatch(name));
     flash(`Matching your CS180 “${name}” look. Adjust Look amount, Copy light and Copy colors to taste.`);
+  }
+
+  function builtinMatch(name) {
+    return { stats: LOOKS[name].stats, extras: LOOKS[name].extras || null, name, kind: 'look', thumbURL: null };
+  }
+
+  /** A fitted model plus a look's extras, as engine.js takes them (extras work even before a fit). */
+  function withExtras(model, extras) {
+    if (!extras) return model || null;
+    return Object.assign({}, model || {}, { extras });
   }
 
   function fitMatch() {
     const m = state.match;
-    if (!m || !state.fitData) { state.model = null; return; }
-    state.model = m.kind === 'look' && state.lookModels[m.name] && m.stats === LOOKS[m.name]
-      ? state.lookModels[m.name]
-      : E.fitModel(state.fitData.data, m.stats);
+    if (!m) { state.model = null; return; }
+    let fitted = null;
+    if (state.fitData) {
+      fitted = m.kind === 'look' && state.lookModels[m.name] && LOOKS[m.name] && m.stats === LOOKS[m.name].stats
+        ? state.lookModels[m.name]
+        : E.fitModel(state.fitData.data, m.stats);
+    }
+    state.model = withExtras(fitted, m.extras);
   }
 
   function setMatch(match) {
@@ -355,7 +370,7 @@
     const s = Math.min(w, h);
     state.thumbData = scaledData(canvas, s, s, THUMB_PX, THUMB_PX, (w - s) / 2, (h - s) / 2);
     state.lookModels = {};
-    for (const [n, stats] of Object.entries(LOOKS)) state.lookModels[n] = E.fitModel(state.fitData.data, stats);
+    for (const [n, look] of Object.entries(LOOKS)) state.lookModels[n] = E.fitModel(state.fitData.data, look.stats);
     fitMatch();
     $('photoName').textContent = `${name}  ·  ${w}×${h}`;
     state.preview = null;
@@ -504,15 +519,21 @@
     const text = E.cubeText(baseName(file), state.params, state.model);
     download(new Blob([text], { type: 'text/plain' }), file);
     const notes = [];
-    if (state.params.grain || state.params.vignette) notes.push('grain and vignette aren’t in LUTs, so add those in your editing app');
-    if (state.model) notes.push('the matched look is fitted to this photo, so it suits photos with similar lighting best');
+    const p = state.params;
+    if (p.grain || p.vignette || p.clarity || p.texture) {
+      notes.push('clarity, fine detail, grain and vignette aren’t in LUTs, so add those in your editing app');
+    }
+    if (state.model && state.model.light) notes.push('the matched look is fitted to this photo, so it suits photos with similar lighting best');
     flash(`Exported ${file}. Load it in Lightroom, Premiere, CapCut, Resolve…` +
           (notes.length ? ` Note: ${notes.join('; ')}.` : ''), notes.length ? 9000 : 5000);
   }
 
   function saveRecipe() {
-    const recipe = { format: 'filter-studio-1', settings: Object.assign({}, state.params) };
-    if (state.match) recipe.match = { name: state.match.name, stats: state.match.stats };
+    const recipe = { format: RECIPE_FORMAT, settings: Object.assign({}, state.params) };
+    if (state.match) {
+      recipe.match = { name: state.match.name, stats: state.match.stats };
+      if (state.match.extras) recipe.match.extras = state.match.extras;
+    }
     download(new Blob([JSON.stringify(recipe, null, 2)], { type: 'application/json' }), 'my_filter_recipe.json');
     flash('Saved my_filter_recipe.json to your downloads.');
   }
@@ -523,9 +544,10 @@
       if (data.format === 'photofilter-1') {               // a CS180 looks/*.json file
         const look = E.fromProjectLook(data);
         setParams(look.settings);
-        const builtin = LOOKS[look.name];
-        setMatch(builtin ? { stats: builtin, name: look.name, kind: 'look', thumbURL: null }
-                         : { stats: look.stats, name: look.name, kind: 'photo', thumbURL: null });
+        const builtin = LOOKS[look.name];      // the same look as a tile: mark that tile
+        const same = builtin && JSON.stringify(builtin.extras || null) === JSON.stringify(look.extras);
+        setMatch(same ? builtinMatch(look.name)
+                      : { stats: look.stats, extras: look.extras, name: look.name, kind: 'photo', thumbURL: null });
         selectPreset('Original');
         flash(`Loaded CS180 look “${look.name}”.`);
         return;
@@ -534,13 +556,19 @@
       setParams(Object.assign({}, E.DEFAULTS, settings));
       if (data.match && data.match.stats) {
         const builtin = LOOKS[data.match.name];
-        const isLook = builtin && JSON.stringify(builtin.light_q) === JSON.stringify(data.match.stats.light_q);
-        setMatch({ stats: isLook ? builtin : data.match.stats, name: data.match.name || baseName(file.name),
-                   kind: isLook ? 'look' : 'photo', thumbURL: null });
+        const extras = data.match.extras || null;
+        const isLook = builtin && JSON.stringify(builtin.stats.light_q) === JSON.stringify(data.match.stats.light_q) &&
+                       JSON.stringify(builtin.extras || null) === JSON.stringify(extras);
+        setMatch(isLook ? builtinMatch(data.match.name)
+                        : { stats: data.match.stats, extras, name: data.match.name || baseName(file.name),
+                            kind: 'photo', thumbURL: null });
       } else if (state.match) {
         setMatch(null);
       }
-      flash(`Loaded recipe ${file.name}`);
+      const old = data.format === 'filter-studio-1';
+      flash(`Loaded recipe ${file.name}` +
+            (old ? ' (made with an older Filter Studio: brightness, contrast, warmth and tint work a little differently now)' : ''),
+            old ? 8000 : 4000);
     } catch (err) {
       flash(`Couldn't load “${file.name}”: it isn't a Filter Studio recipe or CS180 look.`, 7000);
     }

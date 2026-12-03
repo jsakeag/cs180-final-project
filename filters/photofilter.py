@@ -445,14 +445,27 @@ def render(x, models, controls=None, hsl=None, masks=None, local=None, spatial=T
     out = y[..., None] + chroma * (c['saturation'] + c['vibrance'] * (1 - np.clip(sat, 0, 1)))[..., None]
     if any(any(v) for v in hsl.values()):
         out = hsl_mixer(out, hsl)
-    if spatial and x.ndim == 3 and min(x.shape[:2]) > 1:
-        edge = max(x.shape[:2])
-        y = light(out)
-        for key, scale in [('clarity', .008), ('texture', .0012)]:
-            if c[key]:
-                detail = y - gaussian_filter(y, max(.5, edge * scale), mode='reflect', truncate=4)
-                out += c[key] * detail[..., None]
+    if spatial:
+        out = apply_detail(out, c)
     return out.astype('float32')
+
+
+def apply_detail(out, controls):
+    """Clarity and texture: local contrast at a coarse and a fine scale, relative to the image size.
+
+    The last step of render(). It needs the whole image (not a strip or a LUT grid), so callers that
+    render per-pixel in pieces (Filter Studio) run render(spatial=False) and then this on the whole result.
+    """
+    c = {**DEFAULT_CONTROLS, **(controls or {})}
+    if out.ndim != 3 or min(out.shape[:2]) <= 1 or not (c['clarity'] or c['texture']):
+        return out
+    edge = max(out.shape[:2])
+    y = light(out)
+    for key, scale in [('clarity', .008), ('texture', .0012)]:
+        if c[key]:
+            detail = y - gaussian_filter(y, max(.5, edge * scale), mode='reflect', truncate=4)
+            out = out + c[key] * detail[..., None]
+    return out
 
 
 def apply_filter(photo, f, masks=None, **overrides):
