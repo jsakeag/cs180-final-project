@@ -52,7 +52,7 @@ def main(server):
         pg.locator('#layers .layer', has_text='Gradient').locator('.mask select').select_option('lips')
         assert pg.locator('[data-photo]').count() == 0, 'test photos should only appear after submitting'
         photos = Path(__file__).parents[2] / 'filters' / 'testphotos'
-        pg.set_input_files('#own-photo', str(photos / 'portrait_b.jpg'))      # "Use a photo": stays in the browser
+        pg.set_input_files('#own-photo', str(photos / 'person_02.jpg'))      # "Use a photo": stays in the browser
         pg.wait_for_function("document.getElementById('status').textContent === ''", timeout=90000)
         assert pg.inner_text('#facestatus') == '', 'face not found in own photo'
         pg.click('#hold')

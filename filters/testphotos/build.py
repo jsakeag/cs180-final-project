@@ -6,8 +6,8 @@
 For each entry: the photo at most 768 px on the long edge (<name>.jpg), a small thumbnail for the editor
 (<name>_thumb.jpg) and, for faces, the 478 landmarks (<name>_face.npy / .json). Writes photos.json, the manifest
 the site and the renderer read (names, which have faces, credits). Existing photos are kept, so their names (and
-already-rendered previews) stay valid. Kodak images come from data/kodak (python3 get_sample_photos.py); picsum
-(Unsplash) photos are downloaded.
+already-rendered previews) stay valid. Kodak images come from data/kodak (python3 get_sample_photos.py), the people
+from data/Humans (the Kaggle "Human Faces" dataset, downloaded by hand); picsum (Unsplash) photos are downloaded.
 """
 import json
 import sys
@@ -21,6 +21,8 @@ HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 LONG_EDGE, THUMB_EDGE = 768, 160
+KAGGLE = {'author': 'Kaggle “Human Faces” dataset', 'url': 'https://www.kaggle.com/datasets/ashwingupta3012/human-faces',
+          'license': 'Dataset of web photos; individual photographers not listed'}
 
 
 def picsum_info():
@@ -42,7 +44,7 @@ def main():
     picsum = None
     manifest = []
     for s in sources:
-        kind, ref = s['source'].split(':')
+        kind, ref = s['source'].split(':', 1)
         jpg = HERE / f"{s['name']}.jpg"
         if kind == 'kodak':
             credit = {'author': 'Kodak', 'url': 'https://r0k.us/graphics/kodak/', 'license': 'Kodak test images'}
@@ -50,6 +52,15 @@ def main():
                 im = cv2.imread(str(ROOT / 'data' / 'kodak' / f'{ref}.png'))
                 if im is None:
                     raise SystemExit(f'missing data/kodak/{ref}.png: run python3 get_sample_photos.py')
+                cv2.imwrite(str(jpg), im, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        elif kind == 'kaggle':
+            credit = KAGGLE
+            if not jpg.exists():
+                im = cv2.imread(str(ROOT / 'data' / 'Humans' / ref))
+                if im is None:
+                    raise SystemExit(f'missing data/Humans/{ref}: download the Kaggle "Human Faces" dataset there')
+                k = min(1, LONG_EDGE / max(im.shape[:2]))
+                im = cv2.resize(im, (round(im.shape[1] * k), round(im.shape[0] * k)), interpolation=cv2.INTER_AREA)
                 cv2.imwrite(str(jpg), im, [cv2.IMWRITE_JPEG_QUALITY, 92])
         else:
             picsum = picsum or picsum_info()
