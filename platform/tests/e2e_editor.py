@@ -5,6 +5,7 @@ upload a texture, submit with a name.
     FILTERS_DATA=/tmp/fotd .venv/bin/python -m app.admin prompt add $(TZ=America/Los_Angeles date +%F) "Test"
     .venv/bin/pip install playwright && .venv/bin/python tests/e2e_editor.py http://127.0.0.1:8811
 """
+import json
 import secrets
 import sys
 import tempfile
@@ -27,7 +28,8 @@ def main(server):
         pg.goto(f'{server}/make')
         pg.evaluate('localStorage.clear()')
         pg.reload()
-        pg.wait_for_selector('#layers .layer')
+        pg.wait_for_function('window.__editor && window.__editor.ready()')
+        assert pg.locator('#layers .layer').count() == 0, 'a new draft starts with no layers'
         # Colour: a CS180 look, a preset (its grain / vignette become layers), a slider, a LUT
         pg.select_option('#look-pick', 'look:golden')
         pg.locator('#colour-presets button', has_text='Faded Film').click()
@@ -73,6 +75,39 @@ def main(server):
         pg.click('#lens-undo')
         assert pg.evaluate('window.__editor.lens()')['name'] == 'big_eyes' and pg.locator('#mesh-reset').is_visible()
         pg.click('#mesh-reset'); pg.click('#edit-mesh')
+        # undo / redo: the button and the keys, for layers and for the colour (Match a Look)
+        layers = lambda: pg.locator('#layers .layer').count()
+        k = layers()
+        pg.select_option('#add', 'mono'); pg.wait_for_timeout(600)
+        assert layers() == k + 1
+        pg.click('#undo'); assert layers() == k, 'undo did not remove the layer'
+        pg.keyboard.press('Control+Shift+z'); assert layers() == k + 1, 'redo key did not bring it back'
+        pg.keyboard.press('Control+z'); assert layers() == k
+        with pg.expect_file_chooser() as fc:
+            pg.click('#match-look')
+        fc.value.set_files(str(photos / 'parrots.jpg')); pg.wait_for_timeout(800)
+        assert pg.evaluate('window.__editor.colour().toJSON().match.kind') == 'photo'
+        pg.click('#undo')
+        assert pg.evaluate('window.__editor.colour().toJSON()') == colour, 'undo did not bring back the golden look'
+        # Compare (hold Space), Save Photo (full size), Recipes (save, change, load)
+        pg.keyboard.down('Space')                          # focus is on a button: Space must not click it
+        assert 'held' in pg.get_attribute('#hold', 'class'); pg.keyboard.up('Space')
+        assert 'held' not in pg.get_attribute('#hold', 'class')
+        with pg.expect_download() as dl:
+            pg.click('#save-photo')
+        assert Image.open(dl.value.path()).size == Image.open(photos / 'person_02.jpg').size
+        pg.click('#recipes-btn')
+        with pg.expect_download() as dl:
+            pg.click('#save-recipe')
+        recipe = Path(dl.value.path())
+        assert json.loads(recipe.read_text())['format'] == 'filter-bundle-1'
+        pg.click('#colour-reset')
+        assert pg.evaluate('window.__editor.colour().toJSON().match') is None
+        pg.click('#recipes-btn')
+        with pg.expect_file_chooser() as fc:
+            pg.click('#load-recipe')
+        fc.value.set_files(str(recipe)); pg.wait_for_timeout(500)
+        assert pg.evaluate('window.__editor.colour().toJSON()')['p'] == colour['p'] and layers() == k
         pg.click('#hold')
         pg.fill('#title', 'e2e filter')
         name = 'e2e ' + secrets.token_hex(2)
@@ -87,7 +122,7 @@ def main(server):
         look = pg.evaluate(f"fetch('/api/filters/{sid}/bundle').then(r => r.json())")['bundle']['look']
         assert look['name'] == 'golden' and abs(look['controls']['fade'] - .42) < 1e-6, look
         pg.goto(f'{server}/make')
-        pg.wait_for_selector('#layers .layer')
+        pg.wait_for_function('window.__editor && window.__editor.ready()')
         assert pg.locator('#layers .layer').count() == n + 2, 'draft not restored'
         assert pg.input_value('#look-pick') == 'look:golden', 'colour not restored'
         assert pg.evaluate('window.__editor.colour().toJSON()')['p'] == colour['p']

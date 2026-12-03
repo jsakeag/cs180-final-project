@@ -8,10 +8,15 @@ Photo filters and Snapchat-style face lenses on your webcam.
 the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. The editor works on your webcam or
 a photo of your own (neither leaves your device) and has:
 
+- **Top bar:** Webcam, **Open Photo**, **Match a Look** (copy the colours and light of a photo you love), undo / redo
+  (⌘Z, ⇧⌘Z), **Compare** (hold it, or Space, to see the original), **Recipes** (save the whole filter as a .json
+  file and load it back; Filter Studio recipes and CS180 look files load too), **Export LUT** and **Save Photo**
+  (the picture with your filter, full size).
+
 - **Face lens:** presets (big eyes, slim, smile, alien, ...) and **Edit the mesh** to drag the face's points
   yourself (with undo). **Reset the mesh** puts the face back as it was.
-- **Colour:** the CS180 looks, or copy the colours of any photo; presets (Faded Film, Golden Hour, Moody Teal, ...);
-  light, colour, split toning, fade, clarity and texture sliders; **Export LUT (.cube)** for Lightroom, Premiere,
+- **Colour:** the CS180 looks, or match the look of any photo; presets (Faded Film, Golden Hour, Moody Teal, ...);
+  light, colour, split toning, fade, clarity and texture sliders. Export LUT makes a .cube for Lightroom, Premiere,
   CapCut, Resolve and other editors.
 - **Layers:** glow, blur, black & white, film grain, vignette, colour wash, gradient, texture image and face paint,
   each with a blend mode and opacity, and optionally masked to part of the face (lips, eyes, skin, background, ...).

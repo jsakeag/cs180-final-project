@@ -11,18 +11,35 @@
   <div class="actions"><a class="button ghost" href="/make">Back to my filter</a>
     <button class="button" id="try-copy">Edit a copy</button></div>
 </div>
+<div class="toolbar" role="toolbar" aria-label="Editor">
+  <button class="button ghost" id="webcam">Webcam</button>
+  <label class="button ghost" for="own-photo">Open Photo</label>
+  <input type="file" id="own-photo" accept="image/*" hidden>
+  <button class="button ghost" id="match-look" title="Pick a photo you love: its colours and light are matched onto yours">Match a Look</button>
+  <span id="facestatus"></span>
+  <span class="spacer"></span>
+  <div class="tools">
+  <button class="button ghost tool" id="undo" title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo" disabled>↶</button>
+  <button class="button ghost tool" id="redo" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo" disabled>↷</button>
+  <button class="button ghost" id="hold" title="Hold (or hold Space) to see the original">Compare</button>
+  <div class="menu">
+    <button class="button ghost" id="recipes-btn" aria-haspopup="true" aria-expanded="false">Recipes ▾</button>
+    <div class="menu-list" id="recipes-menu" hidden>
+      <button type="button" id="save-recipe">Save recipe (.json)</button>
+      <button type="button" id="load-recipe">Load recipe…</button>
+    </div>
+  </div>
+  <input type="file" id="recipe-file" accept=".json,application/json" hidden>
+  <button class="button ghost" id="export-lut"
+    title="Download the colour part as a .cube LUT for Lightroom, Premiere, CapCut, Resolve…">Export LUT</button>
+  <button class="button" id="save-photo" title="Download the picture with your filter, full size">Save Photo</button>
+  </div>
+</div>
 <div class="editor">
   <div class="stage">
     <div class="viewport">
       <canvas id="preview"></canvas>
       <canvas id="overlay"></canvas>
-    </div>
-    <div class="photo-pick">
-      <button class="button ghost" id="webcam">Webcam</button>
-      <label class="button ghost" for="own-photo">Use a photo</label>
-      <input type="file" id="own-photo" accept="image/*" hidden>
-      <span id="facestatus"></span>
-      <button class="button ghost" id="hold">Hold: original</button>
     </div>
     <p class="muted small">Your camera and photos stay on your device. When you submit, the site renders your filter
       on its {{ photo_count }} test photos for the voting.</p>
@@ -52,8 +69,6 @@
       <div id="match-sliders" class="ctl-group" hidden></div>
       <div class="chips" id="colour-presets" aria-label="Colour presets"></div>
       <div id="colour-sliders"></div>
-      <div class="row"><button class="icon wide-icon" id="export-lut"
-        title="Download the colour part as a .cube LUT for Lightroom, Premiere, CapCut, Resolve…">Export LUT (.cube)</button></div>
     </section>
     <div class="row">
       <select id="add"><option value="">+ Add layer…</option>

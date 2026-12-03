@@ -80,7 +80,8 @@ function ensureLayer(type, params) {          // presets' grain / vignette: upda
 }
 // Read-only hook for the browser tests (tests/e2e_editor.py): where the face mesh is on screen.
 window.__editor = {shown: () => shown, lens: () => state.lens && lensJSON(state.lens),
-                   colour: () => colourPanel, bundle: () => bundle()};
+                   colour: () => colourPanel, bundle: () => bundle(), ready: () => ready, history: () => hist};
+let ready = false;
 
 function newLayer(type) {
   const t = TYPES[type];
@@ -106,6 +107,7 @@ async function loadOwnPhoto(file) {
   draw();
 }
 $('#own-photo').onchange = e => { loadOwnPhoto(e.target.files[0]); e.target.value = ''; };
+$('#match-look').onclick = () => colourPanel.pick('photo');      // opens the file picker for a reference photo
 
 const camBtn = $('#webcam');
 async function startCamera() {
@@ -136,9 +138,23 @@ function stopCamera() {
   updateLensUI();
 }
 camBtn.onclick = () => (camera ? null : startCamera());
+// Compare: hold the button (or Space) to see the original
 const hold = $('#hold');
-hold.addEventListener('pointerdown', () => { before = true; draw(); });
-['pointerup', 'pointerleave', 'pointercancel'].forEach(e => hold.addEventListener(e, () => { before = false; draw(); }));
+function compare(on) { if (before === on) return; before = on; hold.classList.toggle('held', on); draw(); }
+hold.addEventListener('pointerdown', e => { e.preventDefault(); compare(true); });
+['pointerup', 'pointerleave', 'pointercancel'].forEach(e => hold.addEventListener(e, () => compare(false)));
+window.addEventListener('blur', () => compare(false));
+const typing = t => t.closest?.('input:not([type]), input[type=text], textarea, select');
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'z' || e.key === 'Z') && !typing(e.target)) {
+    e.preventDefault(); if (e.shiftKey) redo(); else undo();
+  } else if (e.ctrlKey && e.key === 'y' && !typing(e.target)) {
+    e.preventDefault(); redo();
+  } else if (e.code === 'Space' && !typing(e.target)) {
+    e.preventDefault(); if (!e.repeat) compare(true);       // never "click" a focused button with Space
+  }
+});
+document.addEventListener('keyup', e => { if (e.code === 'Space' && !typing(e.target)) { e.preventDefault(); compare(false); } });
 
 // ---- face lens: presets + dragging the mesh -----------------------------------------------
 const PRESET_LABELS = {none: 'None', big_eyes: 'Big eyes', slim: 'Slim', smile: 'Smile', tiny_mouth: 'Tiny mouth',
@@ -499,6 +515,7 @@ function load(stack) {
   rebuild();
 }
 function saveDraft() {
+  record();
   if (trying) return;                     // trying someone's filter never overwrites your own draft
   try {
     localStorage.setItem(DRAFT, JSON.stringify({title: state.title, layers: state.layers.map(clean(true)),
@@ -514,6 +531,108 @@ function clean(keepImage) {
     return o;
   };
 }
+// ---- undo / redo: the whole filter (title, layers, lens, colour) ------------------------------
+// Every change saves the draft; a snapshot is kept once changes pause for a moment, so a slider drag or a
+// paint stroke is one step.
+const hist = {list: [], i: -1, timer: null, restoring: false};
+const HIST_MAX = 60;
+function snapshot() {
+  return JSON.stringify({title: state.title, layers: state.layers.map(clean(true)),
+                         lens: state.lens ? lensJSON(state.lens) : null, colour: colourPanel.toJSON()});
+}
+function record() {
+  if (!ready || hist.restoring) return;
+  clearTimeout(hist.timer);
+  hist.timer = setTimeout(commit, 400);
+}
+function commit() {
+  clearTimeout(hist.timer); hist.timer = null;
+  const s = snapshot();
+  if (s === hist.list[hist.i]) return;
+  hist.list.splice(hist.i + 1);
+  hist.list.push(s);
+  if (hist.list.length > HIST_MAX) hist.list.shift();
+  hist.i = hist.list.length - 1;
+  updateHistoryUI();
+}
+function undo() { if (hist.timer) commit(); if (hist.i > 0) restore(hist.list[--hist.i]); }
+function redo() { if (hist.timer) commit(); if (hist.i < hist.list.length - 1) restore(hist.list[++hist.i]); }
+function restore(s) {
+  const d = JSON.parse(s);
+  hist.restoring = true;
+  try {
+    editing = false; hover = null; dragging = null; setPainting(null);
+    state.title = d.title || ''; $('#title').value = state.title;
+    state.lens = d.lens ? lensFrom(d.lens) : newLens('none');
+    colourPanel.fromJSON(d.colour);
+    load({layers: d.layers});
+    updateLensUI();
+  } finally { hist.restoring = false; }
+  updateHistoryUI();
+}
+function updateHistoryUI() {
+  $('#undo').disabled = hist.i <= 0 && !hist.timer;
+  $('#redo').disabled = hist.i >= hist.list.length - 1;
+}
+$('#undo').onclick = undo;
+$('#redo').onclick = redo;
+
+// ---- Save Photo: the picture with the filter, full size ---------------------------------------
+$('#save-photo').onclick = () => {
+  if (!renderer.photo) { status.textContent = 'Open a photo or start the webcam first.'; return; }
+  const was = before; before = false; frameOnce(); before = was;   // never save the "Compare" view
+  const name = (state.title.trim() || 'my_filter').replace(/[^\w.-]+/g, '_').slice(0, 50);
+  canvas.toBlob(blob => {
+    if (!blob) { status.textContent = 'Sorry, the browser could not save that photo.'; return; }
+    download(blob, `${name}.jpg`);
+    status.textContent = `Saved ${name}.jpg to your downloads.`;
+    if (before) draw();
+  }, 'image/jpeg', .95);
+};
+function download(blob, file) {
+  const a = el('a', {href: URL.createObjectURL(blob), download: file});
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+// ---- Recipes: the whole filter as a file (the same filter-bundle-1 JSON the site and submit.py use) ----
+const menu = $('#recipes-menu'), menuBtn = $('#recipes-btn');
+function openMenu(on) { menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on)); }
+menuBtn.onclick = e => { e.stopPropagation(); openMenu(menu.hidden); };
+document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.menu')) openMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') openMenu(false); });
+$('#save-recipe').onclick = () => {
+  openMenu(false);
+  const b = bundle();
+  if (!b.stack && !b.lens && !b.look) { status.textContent = 'Nothing to save yet: add a look, a layer or a face lens.'; return; }
+  const name = (b.title || 'my_filter').replace(/[^\w.-]+/g, '_').slice(0, 50);
+  download(new Blob([JSON.stringify(b, null, 1)], {type: 'application/json'}), `${name}_recipe.json`);
+  status.textContent = `Saved ${name}_recipe.json: load it here later (Recipes → Load), or submit it with submit.py.`;
+};
+$('#load-recipe').onclick = () => { openMenu(false); $('#recipe-file').click(); };
+$('#recipe-file').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  let d;
+  try { d = JSON.parse(await file.text()); } catch { d = null; }
+  if (d?.format === 'filter-bundle-1') { applyBundle(d); }
+  else if (d?.format === 'photofilter-1') { colourPanel.fromBundleLook(d); saveDraft(); }     // a CS180 look file
+  else if (d?.format === 'filter-studio-2' && d.settings) {                                  // a Filter Studio recipe
+    const m = d.match;
+    colourPanel.fromJSON({p: d.settings, extras: m?.extras || null,
+                          match: m?.stats ? {name: m.name, kind: 'photo', stats: m.stats} : null});
+    if (d.settings.grain) ensureLayer('grain', {amount: .1 * d.settings.grain / 100, size: 1.5, mono: true});
+    if (d.settings.vignette) ensureLayer('vignette', {amount: .6 * d.settings.vignette / 100, radius: .25, softness: .6,
+                                                      color: '#000000'});
+    saveDraft();
+  } else {
+    status.textContent = `Couldn't load “${file.name}”: it isn't a recipe, a CS180 look or a Filter Studio recipe.`;
+    return;
+  }
+  updateLensUI(); draw();
+  status.textContent = `Loaded ${file.name}. Undo (⌘Z / Ctrl+Z) brings back what you had.`;
+};
+
 Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then(() => fetch('/api/starters')).then(r => r.json()).then(async starters => {
   presetSel.replaceChildren(...Object.entries(PRESET_LABELS).map(([k, v]) => el('option', {value: k}, v)));
   const sel = $('#starter');
@@ -528,10 +647,13 @@ Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then((
     const draft = JSON.parse(localStorage.getItem(DRAFT) || 'null');
     state.lens = draft?.lens ? lensFrom(draft.lens) : newLens('none');
     colourPanel.fromJSON(draft?.colour);
+    // A new draft starts plain, so "Match a Look" shows the matched colours as they are; "Start from…" has the starters.
     if (draft && draft.layers) { state.title = draft.title || ''; $('#title').value = state.title; load(draft); }
-    else load(starters.find(s => s.name === 'film') || {layers: []});
+    else load({layers: []});
   }
   updateLensUI();
+  ready = true;
+  commit();                                // undo's starting point
   // The webcam is the default view; the test photos are the fallback (and what the site renders on).
   await startCamera();                     // if it fails, the status line offers "Use a photo"
 });
@@ -546,19 +668,23 @@ async function loadSubmitted(id) {
   if (!r.ok) { status.textContent = "That filter isn't available."; return false; }
   const {maker, bundle: b} = await r.json();
   trying = {id, title: b.title, maker};
-  const layers = (b.stack?.layers || []).map(L => {
-    const o = {...L};
-    if (o.path?.startsWith('asset:')) { o._b64 = b.assets[o.path.slice(6)]; delete o.path; }
-    return o;
-  });
-  load({layers});
-  state.lens = b.lens ? lensFrom(b.lens) : newLens('none');
-  colourPanel.fromBundleLook(b.look);
-  state.title = b.title; $('#title').value = b.title;
+  applyBundle(b);
   $('#try-title').textContent = `“${b.title}” by ${maker}`;
   $('#try-banner').hidden = false;
   document.body.classList.add('trying');
   return true;
+}
+// A filter-bundle-1 (a submitted filter or a saved recipe) into the editor.
+function applyBundle(b) {
+  const layers = (b.stack?.layers || []).map(L => {
+    const o = {...L};
+    if (o.path?.startsWith('asset:')) { o._b64 = b.assets?.[o.path.slice(6)]; delete o.path; }
+    return o;
+  });
+  state.lens = b.lens ? lensFrom(b.lens) : newLens('none');
+  colourPanel.fromBundleLook(b.look);
+  state.title = b.title || ''; $('#title').value = state.title;
+  load({layers});                        // last: it saves the draft (and an undo step) with everything in place
 }
 $('#try-copy').onclick = () => {
   trying = null;

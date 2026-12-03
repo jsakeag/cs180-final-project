@@ -177,14 +177,14 @@ export class Colour {
         ...this.looks.map(l => el('option', {value: `look:${l.name}`}, l.name))));
     }
     if (m && m.kind === 'photo') opts.push(el('option', {value: 'current'}, `Photo: ${m.name}`));
-    opts.push(el('option', {value: 'photo'}, 'Copy a photo’s look…'));
+    opts.push(el('option', {value: 'photo'}, 'Match a Look: pick a photo…'));
     this.ui.pick.replaceChildren(...opts);
     this.ui.pick.value = !m ? '' : m.kind === 'look' ? `look:${m.name}` : 'current';
     document.querySelector('#match-sliders').hidden = !m;
     const note = document.querySelector('#look-note');
     note.hidden = !m;
     note.textContent = !m ? '' : m.kind === 'photo'
-      ? 'Copying this photo’s colours. Only its colour statistics are kept: the photo isn’t uploaded.'
+      ? `Matching the look of “${m.name}”. Adjust Look amount, Copy light and Copy colors to taste. Only its colour statistics are kept: the photo isn’t uploaded.`
       : `The CS180 “${m.name}” look, fitted to the picture you’re editing.`;
   }
 
