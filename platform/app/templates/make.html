@@ -33,10 +33,23 @@
       <canvas id="preview"></canvas>
       <canvas id="overlay"></canvas>
     </div>
+    <div class="gallery" aria-label="Presets">
+      <div class="strip-row">
+        <div class="strip-group"><p class="strip-label">Colour presets</p><div class="strip" id="preset-strip"></div></div>
+        <div class="strip-group" id="look-group"><p class="strip-label">CS180 looks</p><div class="strip" id="look-strip"></div></div>
+      </div>
+      <div class="strip-row">
+        <div class="strip-group"><p class="strip-label">Face lenses</p><div class="strip" id="lens-strip"></div></div>
+      </div>
+    </div>
     <p class="muted small">Your camera and photos stay on your device. When you submit, the site renders your filter
       on its {{ photo_count }} test photos for the voting.</p>
   </div>
   <aside class="panel">
+    <section class="strength-panel" aria-label="Strength">
+      <div id="strength-sliders" class="ctl-group" title="How much of the whole colour change to apply: the look, the sliders, split toning and fade"></div>
+      <div id="match-sliders" class="ctl-group" hidden></div>
+    </section>
     <label class="ctl wide"><span>Title</span><input id="title" maxlength="60" placeholder="Name your filter"></label>
     <section class="lens-panel">
       <label class="ctl wide2"><span>Face lens</span><select id="lens-preset"></select></label>
@@ -58,8 +71,6 @@
       <label class="ctl wide2"><span>Look</span><select id="look-pick"></select></label>
       <input type="file" id="look-photo" accept="image/*" hidden>
       <p id="look-note" class="muted small" hidden></p>
-      <div id="match-sliders" class="ctl-group" hidden></div>
-      <div class="chips" id="colour-presets" aria-label="Colour presets"></div>
       <div id="colour-sliders"></div>
     </section>
     <div class="row">

@@ -27,11 +27,11 @@ def main(server):
         pg.goto(f'{server}/make')
         pg.evaluate('localStorage.clear()')
         pg.reload()
-        pg.wait_for_function('window.__editor && window.__editor.ready()')
+        pg.wait_for_function('window.__editor && window.__editor.cameraTried')   # headless: no camera (its message is out of the way)
         assert pg.locator('#layers .layer').count() == 0, 'a new draft starts with no layers'
         # Colour: a CS180 look, a preset (its grain / vignette become layers), a slider, a LUT
         pg.select_option('#look-pick', 'look:golden')
-        pg.locator('#colour-presets button', has_text='Faded Film').click()
+        pg.locator('#preset-strip .tile', has_text='Faded Film').click()            # the gallery under the preview
         pg.locator('#colour-sliders label.ctl', has_text='Fade').locator('input').evaluate(
             "e => { e.value = 42; e.dispatchEvent(new Event('input', {bubbles: true})); }")
         assert pg.locator('#layers .layer', has_text='Film grain').count() == 1
@@ -53,9 +53,17 @@ def main(server):
         pg.locator('#layers .layer', has_text='Gradient').locator('.mask select').select_option('lips')
         assert pg.locator('[data-photo]').count() == 0, 'test photos should only appear after submitting'
         photos = Path(__file__).parents[2] / 'filters' / 'testphotos'
-        pg.set_input_files('#own-photo', str(photos / 'person_02.jpg'))      # "Use a photo": stays in the browser
+        pg.set_input_files('#own-photo', str(photos / 'person_02.jpg'))      # "Open Photo": stays in the browser
         pg.wait_for_function("document.getElementById('status').textContent === ''", timeout=90000)
         assert pg.inner_text('#facestatus') == '', 'face not found in own photo'
+        # the gallery: tiles drawn on the photo; the active preset, look and lens are marked; a lens tile picks it
+        assert 'on' in pg.get_attribute('#look-strip .tile:has-text("golden")', 'class')
+        assert pg.evaluate('''() => [...document.querySelectorAll('#preset-strip canvas, #lens-strip canvas')]
+            .every(c => c.getContext('2d').getImageData(84, 84, 1, 1).data[3] > 0)'''), 'gallery tiles not drawn'
+        pg.locator('#lens-strip .tile', has_text='Alien').click()
+        assert pg.evaluate('window.__editor.lens()')['name'] == 'alien' and 'on' in pg.get_attribute('#lens-strip .tile:has-text("Alien")', 'class')
+        pg.click('#undo')
+        assert pg.evaluate('window.__editor.lens()')['name'] == 'none'
         # the face mesh: a preset, a drag, then "Reset the mesh" (and Undo brings it back)
         assert pg.locator('#mesh-reset').is_hidden()
         pg.select_option('#lens-preset', 'big_eyes')

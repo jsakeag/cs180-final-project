@@ -6,6 +6,7 @@ import {Camera, detectFace} from './camera.js';
 import {loadMesh, mesh, newLens, drag as lensDrag, faceScale, lensJSON, lensFrom, isIdentity} from './lens.js';
 import {loadPaint, paintInfo, frameToUV, stroke} from './paint.js';
 import {Colour} from './colour.js';
+import {Gallery} from './gallery.js';
 
 const MODE_NAMES = {normal: 'Normal', multiply: 'Multiply', screen: 'Screen', overlay: 'Overlay',
   soft_light: 'Soft Light', hard_light: 'Hard Light', color_dodge: 'Color Dodge', color_burn: 'Color Burn',
@@ -60,6 +61,7 @@ function live() {
   if (!frozen) {
     renderer.setPhoto(camera.video); face = camera.face(); frame++;
     colourPanel.setSource(camera.video, {force: false});   // refits a matched look about once a second
+    if (gallery && performance.now() - galleryAt > 2000) { galleryAt = performance.now(); gallery.setSource(camera.video, camera.face(), true); }
   }
   frameOnce();
   $('#facestatus').textContent = face ? '' : 'No face found';
@@ -67,7 +69,10 @@ function live() {
 }
 function changed() { saveDraft(); draw(); }
 // The Colour panel (colour.js): its look is drawn by the renderer between the lens and the layers.
-const colourPanel = new Colour({renderer, onChange: save => { if (save) saveDraft(); draw(); }, ensureLayer});
+const colourPanel = new Colour({renderer, onChange: save => { if (save) saveDraft(); draw(); gallery?.colourChanged(); },
+                                ensureLayer});
+let gallery = null;              // the preset gallery under the preview (gallery.js), once the looks are loaded
+let galleryAt = 0;
 function ensureLayer(type, params) {          // presets' grain / vignette: update the first such layer or add one
   let L = state.layers.find(x => x.type === type);
   if (!L) {
@@ -104,6 +109,7 @@ async function loadOwnPhoto(file) {
   try { face = await detectFace(img); } catch { face = null; }
   status.textContent = '';
   $('#facestatus').textContent = face ? '' : 'No face found (face lenses and masks need one)';
+  gallery?.setSource(img, face, false);
   draw();
 }
 $('#own-photo').onchange = e => { loadOwnPhoto(e.target.files[0]); e.target.value = ''; };
@@ -125,7 +131,7 @@ async function startCamera() {
     return true;
   } catch (e) {
     status.textContent = (e.name === 'NotAllowedError' ? 'Camera access is blocked. Allow it in your browser, or '
-      : `No camera found (${e.message}). `) + 'Use a photo from your device to preview: it stays on your device.';
+      : `No camera found (${e.message}). `) + 'Open Photo to use a photo from your device instead: it stays on your device.';
     return false;
   } finally { camBtn.disabled = false; }
 }
@@ -197,6 +203,7 @@ function updateLensUI() {
   $('#lens-undo').disabled = !lensUndo.length;
   $('#mesh-reset').hidden = isIdentity(state.lens);
   canvas.classList.toggle('editing', editing);
+  gallery?.mark();
 }
 
 // Screen position -> image pixel (the preview is letterboxed by object-fit and mirrored for the webcam)
@@ -597,6 +604,9 @@ function download(blob, file) {
 
 Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then(() => fetch('/api/starters')).then(r => r.json()).then(async starters => {
   presetSel.replaceChildren(...Object.entries(PRESET_LABELS).map(([k, v]) => el('option', {value: k}, v)));
+  gallery = new Gallery({colour: colourPanel, lenses: PRESET_LABELS, lensName: () => state.lens?.name,
+                         onLens: name => { presetSel.value = name; presetSel.onchange(); }});
+  gallery.build();
   const sel = $('#starter');
   for (const s of starters) sel.append(el('option', {value: s.name}, s.name));
   sel.onchange = () => {
@@ -617,7 +627,8 @@ Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then((
   ready = true;
   commit();                                // undo's starting point
   // The webcam is the default view; the test photos are the fallback (and what the site renders on).
-  await startCamera();                     // if it fails, the status line offers "Use a photo"
+  await startCamera();                     // if it fails, the status line offers "Open Photo"
+  window.__editor.cameraTried = true;
 });
 $('#title').oninput = e => { state.title = e.target.value; saveDraft(); };
 $('#export-lut').onclick = () => { status.textContent = colourPanel.exportLut(state.title.trim()); };

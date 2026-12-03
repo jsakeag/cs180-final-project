@@ -159,3 +159,23 @@ body.trying #submit, body.trying #name-row { display: none; }
 .toolbar .tool { padding: .6rem .8rem; font-size: 1.05rem; line-height: 1.2; }
 .toolbar .button:disabled { opacity: .4; cursor: default; }
 .toolbar #hold.held { background: var(--accent); color: var(--accent-fg); }
+
+/* preset gallery under the preview (as Filter Studio's strip) */
+.gallery { margin-top: .7rem; display: grid; gap: .5rem; }
+.strip-row { display: flex; gap: 1rem; overflow-x: auto; padding-bottom: .3rem; }
+.strip-group { flex: none; }
+.strip-group + .strip-group { padding-left: 1rem; border-left: 1px solid var(--line); }
+.strip-label { margin: 0 0 .3rem; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+               color: var(--muted); }
+.strip { display: flex; gap: .45rem; }
+.tile { flex: none; width: 76px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+        text-align: center; }
+.tile canvas { display: block; width: 76px; height: 76px; border-radius: 10px; border: 2px solid transparent;
+               background: var(--line); }
+.tile span { display: block; margin-top: .2rem; font-size: .72rem; line-height: 1.2; color: var(--muted);
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile:hover canvas { border-color: var(--line); }
+.tile.on canvas { border-color: var(--accent); }
+.tile.on span { color: var(--fg); font-weight: 600; }
+.tile:disabled { cursor: default; opacity: .45; }
+.strength-panel { padding-bottom: .6rem; margin-bottom: .6rem; border-bottom: 1px solid var(--line); }

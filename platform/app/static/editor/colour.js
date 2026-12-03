@@ -15,7 +15,7 @@ const SECTIONS = Look.SLIDERS
   .filter(([name]) => name !== 'Overall')
   .map(([name, items]) => [name === 'Detail & effects' ? 'Detail' : name, items.filter(i => !SKIP.has(i[0]))])
   .filter(([, items]) => items.length);
-const STRENGTH = ['strength', 'Overall', 0, 100, 'How much of the whole colour change to apply.'];
+const STRENGTH = ['strength', 'Overall', 0, 100, 'How much of the whole colour change to apply: the matched look, the sliders, split toning and fade. (Look amount is only the matched look.)'];
 // A stand-in reference for looks with no matched photo (sliders only): matching is then off (strength 0).
 const NEUTRAL_STATS = Look.referenceStats(Look.sampleImage(64, 64));
 
@@ -120,13 +120,6 @@ export class Colour {
     $('#colour-reset').onclick = () => { this.fromJSON(null); this.update(); };
     const ms = $('#match-sliders');
     for (const s of Look.MATCH_SLIDERS) ms.append(this.row(...s));
-    const chips = $('#colour-presets');
-    this.ui.chips = Object.keys(Look.PRESETS).map(name => {
-      const b = el('button', {type: 'button', title: `Start from the “${name}” preset`,
-                              onclick: () => this.applyPreset(name)}, name === 'Original' ? 'No preset' : name);
-      chips.append(b);
-      return [name, b];
-    });
     const host = $('#colour-sliders');
     for (const [name, items] of SECTIONS) {
       const mark = el('span', {className: 'changed'});
@@ -134,7 +127,7 @@ export class Colour {
       host.append(el('details', {}, el('summary', {}, name, mark), group));
       this.ui.sections.push({keys: items.map(i => i[0]), mark});
     }
-    host.append(el('div', {className: 'ctl-group'}, this.row(...STRENGTH)));
+    $('#strength-sliders').append(this.row(...STRENGTH));      // with the match sliders, at the top of the panel
   }
 
   row(key, label, lo, hi, hint) {
@@ -164,7 +157,6 @@ export class Colour {
     for (const s of this.ui.sections) {
       s.mark.textContent = s.keys.some(k => this.p[k] !== Look.DEFAULTS[k]) ? '• changed' : '';
     }
-    for (const [name, b] of this.ui.chips) b.classList.toggle('on', name === this.preset);
   }
   sync() {
     if (!this.ui.pick) return;
