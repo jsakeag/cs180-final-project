@@ -74,11 +74,6 @@
   </div>
   <section class="win" aria-label="Filter of the Day">
     <div class="win-bar"><span class="win-box" aria-hidden="true"></span><span class="win-title">Filter of the Day</span><span class="win-box" aria-hidden="true"></span></div>
-    <div class="hp-fotd-pic">
-      {% if fotd and fotd.lead %}<a href="#f-{{ fotd.lead.id }}" class="hp-placeholder"><canvas class="hp-canvas" data-filter="{{ fotd.lead.id }}" role="img"
-        aria-label="Today’s {{ 'top' if fotd.top else 'newest' }} filter, {{ fotd.lead.title }}, on your webcam"></canvas></a>
-      {% else %}<div class="hp-placeholder"></div>{% endif %}
-    </div>
     <div class="win-status"><span class="hp-ellipsis">{% if fotd and fotd.top %}#1 {{ fotd.top.title }}{% elif fotd and fotd.lead %}New: {{ fotd.lead.title }}{% else %}No filters yet{% endif %}</span>
       <span class="spacer"></span><span>Day {{ day_of_year }}</span></div>
     <div class="win-body hp-fotd">
