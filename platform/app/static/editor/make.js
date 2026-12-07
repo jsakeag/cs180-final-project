@@ -782,7 +782,7 @@ function load(stack) {
 }
 function saveDraft() {
   record();
-  if (trying) return;                     // trying someone's filter never overwrites your own draft
+  if (trying || leaving) return;                     // trying someone's filter never overwrites your own draft
   try {
     localStorage.setItem(DRAFT, snapshot());
   }
@@ -877,7 +877,9 @@ Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then((
   const tryId = new URLSearchParams(location.search).get('try');
   if (!(tryId && await loadSubmitted(tryId))) {
     let draft = null;
-    try { draft = JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch { /* no storage */ }
+    // A request's answer starts from a blank filter; otherwise this browser's own unposted draft comes back.
+    const answering = !!document.getElementById('answering');
+    try { draft = answering ? null : JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch { /* no storage */ }
     lensState(draft);
     colourPanel.fromJSON(draft?.colour);
     // A new draft starts plain, so "Match a Look" shows the matched colours as they are; "Start from…" has the starters.
@@ -896,6 +898,7 @@ $('#export-lut').onclick = () => { status.textContent = colourPanel.exportLut(st
 
 // ---- "Try it": someone's submitted filter, without touching your draft -----------------------
 let trying = null;
+let leaving = false;          // just posted: the draft is cleared, keep it that way
 async function loadSubmitted(id) {
   const r = await fetch(`/api/filters/${encodeURIComponent(id)}/bundle`);
   if (!r.ok) { status.textContent = "That filter isn't available."; return false; }
@@ -956,12 +959,18 @@ if (submit) submit.onclick = async () => {
   submit.disabled = true;
   status.textContent = 'Posting…';
   try {
-    const url = nameInput ? `/api/submissions?name=${encodeURIComponent(name)}` : '/api/submissions';
+    const q = new URLSearchParams();
+    if (nameInput) q.set('name', name);
+    const asked = document.getElementById('answering')?.dataset.request;   // answering a request from the feed
+    if (asked) q.set('request', asked);
+    const url = '/api/submissions' + (q.size ? `?${q}` : '');
     const r = await fetch(url, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
     const res = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(res.detail || `server said ${r.status}`);
     // Posted: back to the feed, at the new post. The feed says so once (and shows a first poster's upload token,
     // for filters/submit.py), from sessionStorage.
+    try { localStorage.removeItem(DRAFT); } catch { /* no storage */ }   // posted: the next filter starts blank
+    leaving = true;                                                        // and nothing re-saves this one on the way out
     try { sessionStorage.setItem('fotd-posted', JSON.stringify({id: res.id, title: b.title, token: res.token || null})); }
     catch { /* no storage: the feed just doesn't say so */ }
     const u = new URL(res.url);

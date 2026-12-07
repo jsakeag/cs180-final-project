@@ -2,8 +2,8 @@
 
     cd platform && .venv/bin/uvicorn app.main:app --reload        # dev, http://127.0.0.1:8000
 
-Pages are server-rendered (Jinja); the vote page uses a little JS against
-/api/matchup and /api/vote. Uploads come from filters/submit.py with a Bearer
+Pages are server-rendered (Jinja); the feed votes with a little JS against
+/api/upvote. Uploads come from filters/submit.py with a Bearer
 token. See PLAN.md.
 """
 import base64
@@ -55,6 +55,7 @@ def studio_moved(rest: str = ''):
 @app.get('/join', include_in_schema=False)
 @app.get('/login', include_in_schema=False)
 @app.get('/day/{rest:path}', include_in_schema=False)
+@app.get('/vote/{rest:path}', include_in_schema=False)
 def page_removed(rest: str = ''):
     """The site is the feed, the editor and voting now: links to the old pages go to the feed."""
     return RedirectResponse('/', status_code=301)
@@ -153,11 +154,17 @@ def card(con, s):
                 games=s['games'], wins=s['wins'], placed=s['placed'], parts=s['parts'].split(','))
 
 
-def leaderboard(con, day):
-    subs = ready_subs(con, day)
-    ranked = R.ranking(subs)
-    placing = [s for s in subs if not s['placed']]
-    return [card(con, s) for s in ranked], [card(con, s) for s in placing]
+def leaderboard(con, day, voter=None):
+    """A day's filters, best first: score (upvotes minus downvotes), then newest. Each card gets its score, its rank and
+    the viewer's own vote (1, -1 or 0)."""
+    rows = con.execute("""SELECT s.*, COALESCE(SUM(v.value), 0) score, COALESCE(MAX(CASE WHEN v.voter = ? THEN v.value END), 0) mine
+                          FROM submissions s LEFT JOIN post_votes v ON v.submission = s.id
+                          WHERE s.day = ? AND s.status = 'ready' GROUP BY s.id ORDER BY score DESC, s.created DESC, s.id DESC""",
+                       (voter or '', day)).fetchall()
+    asked = {r['id']: r['text'] for r in con.execute(
+        'SELECT id, text FROM requests WHERE id IN (%s)' % ','.join('?' * len(rows)), [r['request'] for r in rows])} if rows else {}
+    return [dict(card(con, sub_dict(r)), score=r['score'], mine=r['mine'], created=r['created'], rank=i + 1,
+                 answers=r['request'], answers_text=asked.get(r['request'])) for i, r in enumerate(rows)]
 
 
 def page(request, template, **ctx):
@@ -166,7 +173,7 @@ def page(request, template, **ctx):
     with db() as con:
         prompt = prompt_text(con, today)
         n = con.execute("SELECT COUNT(*) FROM submissions WHERE day = ? AND status = 'ready'", (today,)).fetchone()[0]
-    bar = dict(prompt=prompt, time_left=C.submit_left_label(), vote_day=today if n >= 2 else None)
+    bar = dict(prompt=prompt, time_left=C.submit_left_label())
     return templates.TemplateResponse(request, template, dict(ctx, today=today, bar=bar))
 
 
@@ -183,35 +190,28 @@ def home(request: Request):
             text = prompt_text(con, d)
             if not text:
                 continue
-            ranked, placing = leaderboard(con, d)
-            created = {r['id']: r['created'] for r in con.execute(
-                "SELECT id, created FROM submissions WHERE day = ? AND status = 'ready'", (d,))}
-            for i, c in enumerate(ranked + placing):
-                posts.append(dict(c, day=d, is_today=d == today, prompt=text, created=created.get(c['id'], ''),
-                                  votable=len(ranked) + len(placing) >= 2, rank=i + 1 if c['placed'] else None))
-            days.append(dict(day=d, text=text, top=ranked[0] if ranked else None, count=len(ranked) + len(placing),
-                             lead=(ranked or placing or [None])[0],              # the #1, or the newest before any votes
+            board = leaderboard(con, d, voter_id(request))
+            posts += [dict(c, day=d, is_today=d == today, prompt=text) for c in board]
+            top = board[0] if board and board[0]['score'] > 0 else None
+            days.append(dict(day=d, text=text, top=top, count=len(board), lead=top or (board[0] if board else None),
                              closes=C.closes_label(d), is_today=d == today))
+        posts.sort(key=lambda p: (p['score'], p['created']), reverse=True)
+        # filter requests from the last two days ("Submit a request"), newest first, after the filters
+        for r in con.execute("SELECT q.id, q.text, q.name, q.created, COUNT(s.id) n FROM requests q LEFT JOIN submissions s "
+                             "ON s.request = q.id AND s.status = 'ready' WHERE q.created > ? GROUP BY q.id ORDER BY q.id DESC",
+                             (C.stamp_ago(2 * 86400),)):
+            day = dt.datetime.fromisoformat(r['created']).astimezone(C.TZ).date().isoformat()
+            posts.append(dict(kind='request', id=r['id'], text=r['text'], maker=r['name'] or 'someone', answer_count=r['n'],
+                              created=r['created'], is_today=day == today, score=0))
         past = []
         for r in con.execute('SELECT day, text FROM prompts WHERE day < ? ORDER BY day DESC LIMIT 3', (today,)):
-            ranked, _ = leaderboard(con, r['day'])
-            past.append(dict(day=r['day'], text=r['text'], top=ranked[0] if ranked else None))
+            board = leaderboard(con, r['day'])
+            past.append(dict(day=r['day'], text=r['text'], top=board[0] if board else None))
     now = C.now()
     midnight = dt.datetime.combine(now.date() + dt.timedelta(days=1), dt.time(), tzinfo=C.TZ)
     return page(request, 'home.html', days=days, posts=posts, past=past,
                 fotd=days[0] if days and days[0]['is_today'] else None,
                 ends_in=int((midnight - now).total_seconds()), day_of_year=now.timetuple().tm_yday)
-
-
-@app.get('/vote/{day}', response_class=HTMLResponse)
-def vote_page(request: Request, day: str):
-    if day not in C.open_days():
-        return RedirectResponse('/', status_code=303)
-    with db() as con:
-        text = prompt_text(con, day)
-    if text is None:
-        raise HTTPException(404, 'no prompt that day')
-    return page(request, 'vote.html', day=day, text=text, closes=C.closes_label(day))
 
 
 def clean_name(name):
@@ -244,7 +244,10 @@ def make(request: Request):
         prompt = prompt_text(con, C.today().isoformat())
         mid = maker_cookie(request)
         me = con.execute('SELECT name FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
-    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, time_left=C.submit_left_label())
+        rid = request.query_params.get('request')
+        asked = con.execute('SELECT id, text FROM requests WHERE id = ?', (int(rid),)).fetchone() if rid and rid.isdigit() else None
+    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, time_left=C.submit_left_label(),
+                asked=asked)
 
 
 @app.get('/api/looks')
@@ -298,72 +301,41 @@ def _own(con, voter, subs, maker_id=None):
     return {s['id'] for s in subs if s['maker'] in makers}
 
 
-def _seen(con, voter, day):
-    return {frozenset((r['a'], r['b'])) for r in con.execute(
-        'SELECT a, b FROM votes WHERE voter = ? AND day = ?', (voter, day))}
-
-
-@app.get('/api/matchup')
-def matchup(request: Request, day: str):
-    voter = voter_id(request)
-    if voter is None:
-        raise HTTPException(403, 'no voter cookie: reload the page')
-    if day not in C.open_days():
-        raise HTTPException(409, 'voting on that day is closed')
-    with db() as con:
-        subs = ready_subs(con, day)
-        pair = R.pick_matchup(subs, _seen(con, voter, day), _own(con, voter, subs, maker_cookie(request)))
-        if pair is None:
-            body = dict(done=True, count=len(subs))
-        else:
-            a, b = pair
-            body = dict(done=False, a=card(con, a), b=card(con, b))    # the page draws both on the voter's picture
-    return body
-
-
-VOTE_PICTURES = ('webcam', 'photo')       # what the voter saw both filters on (stored with the vote)
-
-
-@app.post('/api/vote')
-async def vote(request: Request):
+@app.post('/api/upvote')
+async def upvote(request: Request):
+    """Up (1), down (-1) or clear (0) your vote on a filter, from the feed. One vote per browser per filter, on
+    today's and yesterday's filters, never on your own."""
     voter = voter_id(request)
     if voter is None:
         raise HTTPException(403, 'no voter cookie: reload the page')
     try:
         v = await request.json()
-        day, a, b, winner, photo = v['day'], int(v['a']), int(v['b']), v.get('winner'), v.get('photo', 'webcam')
-        winner = None if winner is None else int(winner)
+        sid, value = int(v['id']), int(v['value'])
     except (ValueError, KeyError, TypeError):
         raise HTTPException(400, 'bad vote')
-    if day not in C.open_days():
-        raise HTTPException(409, 'voting on that day is closed')
-    if a == b or winner not in (a, b, None) or photo not in VOTE_PICTURES:
+    if value not in (-1, 0, 1):
         raise HTTPException(400, 'bad vote')
     ip = client_ip(request)
     with db() as con, C.transaction(con):
-        n_voter, n_ip = con.execute(
-            "SELECT SUM(voter = ?), SUM(ip = ?) FROM votes WHERE created > datetime('now', '-1 hour')",
-            (voter, ip)).fetchone()
+        r = con.execute("SELECT * FROM submissions WHERE id = ? AND status = 'ready'", (sid,)).fetchone()
+        if r is None:
+            raise HTTPException(404, 'no such filter')
+        if r['day'] not in C.open_days():
+            raise HTTPException(409, 'voting on that day is closed')
+        if sid in _own(con, voter, [sub_dict(r)], maker_cookie(request)):
+            raise HTTPException(403, "you can't vote on your own filter")
+        n_voter, n_ip = con.execute("SELECT SUM(voter = ?), SUM(ip = ?) FROM post_votes WHERE created > ?",
+                                    (voter, ip, C.stamp_ago(3600))).fetchone()
         if (n_voter or 0) >= C.VOTES_PER_HOUR or (n_ip or 0) >= C.VOTES_PER_HOUR_IP:
             raise HTTPException(429, 'that is a lot of votes; take a break')
-        subs = ready_subs(con, day)
-        by_id = {s['id']: s for s in subs}
-        if a not in by_id or b not in by_id:
-            raise HTTPException(400, 'those filters are not in this day')
-        if {a, b} & _own(con, voter, subs, maker_cookie(request)):
-            raise HTTPException(403, "you can't vote on your own filter")
-        if frozenset((a, b)) in _seen(con, voter, day):
-            raise HTTPException(409, 'already voted on this pair')
-        before = {k: dict(s) for k, s in by_id.items()}
-        R.record(by_id[a], by_id[b], winner, subs)
-        for s in subs:
-            if s != before[s['id']]:
-                con.execute('UPDATE submissions SET rating=?, games=?, wins=?, placed=?, above=?, below=? '
-                            'WHERE id=?', (s['rating'], s['games'], s['wins'], int(s['placed']),
-                                           s['above'], s['below'], s['id']))
-        con.execute("INSERT INTO votes (day, voter, ip, a, b, winner, photo, created) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))", (day, voter, ip, a, b, winner, photo))
-    return {'ok': True}
+        if value:
+            con.execute('INSERT INTO post_votes (submission, voter, value, ip, created) VALUES (?, ?, ?, ?, ?) '
+                        'ON CONFLICT(submission, voter) DO UPDATE SET value = excluded.value, created = excluded.created',
+                        (sid, voter, value, ip, C.stamp()))
+        else:
+            con.execute('DELETE FROM post_votes WHERE submission = ? AND voter = ?', (sid, voter))
+        score = con.execute('SELECT COALESCE(SUM(value), 0) FROM post_votes WHERE submission = ?', (sid,)).fetchone()[0]
+    return {'id': sid, 'score': score, 'mine': value}
 
 
 # --------------------------------------------------------------------------
@@ -453,6 +425,12 @@ async def upload(request: Request):
         n = con.execute('SELECT COUNT(*) FROM submissions WHERE ip = ? AND day = ?', (ip, day)).fetchone()[0]
         if C.PER_IP_PER_DAY and n >= C.PER_IP_PER_DAY:
             raise HTTPException(429, f'at most {C.PER_IP_PER_DAY} filters per day from one place')
+    answers = request.query_params.get('request')     # answering a filter request from the feed
+    answers = int(answers) if answers and answers.isdigit() else None
+    if answers is not None:
+        with db() as con:
+            if con.execute('SELECT 1 FROM requests WHERE id = ?', (answers,)).fetchone() is None:
+                raise HTTPException(404, 'that request is gone')
     import anyio
     tmp, meta = await anyio.to_thread.run_sync(prepare, raw)
     token = None
@@ -463,9 +441,9 @@ async def upload(request: Request):
                 maker_id, token = create_maker(con, new_name, request)
             else:
                 maker_id = maker['id']
-            cur = con.execute('INSERT INTO submissions (maker, day, title, parts, uses_face, created, ip) '
-                              'VALUES (?, ?, ?, ?, ?, ?, ?)', (maker_id, day, meta['title'], ','.join(meta['parts']),
-                                                              int(meta['uses_face']), C.stamp(), ip))
+            cur = con.execute('INSERT INTO submissions (maker, day, title, parts, uses_face, created, ip, request) '
+                              'VALUES (?, ?, ?, ?, ?, ?, ?, ?)', (maker_id, day, meta['title'], ','.join(meta['parts']),
+                                                                 int(meta['uses_face']), C.stamp(), ip, answers))
             sid = cur.lastrowid
             subs = ready_subs(con, day)
             s = next(x for x in subs if x['id'] == sid)

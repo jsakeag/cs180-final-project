@@ -12,28 +12,41 @@
       <button type="button" class="on" data-show="all" aria-pressed="true">All</button>
       <button type="button" data-show="today" aria-pressed="false">Today</button>
       <button type="button" data-show="yesterday" aria-pressed="false">Yesterday</button>
+      <button type="button" data-show="request" aria-pressed="false">Requests</button>
     </div>
     <span class="spacer"></span>
     <button type="button" class="rbtn hp-cam-toggle" id="cam-toggle" aria-pressed="false">Webcam: Off</button>
-    <span id="hp-count">{{ posts|length }} filter{{ '' if posts|length == 1 else 's' }}</span>
+    <span id="hp-count">{{ posts|length }} post{{ '' if posts|length == 1 else 's' }}</span>
   </div>
 
   <div class="hp-flash" id="hp-flash" role="status" hidden></div>
   <div class="hp-posts" id="hp-posts">
   {% for p in posts %}
-    <article class="hp-post" id="f-{{ p.id }}" data-day="{{ 'today' if p.is_today else 'yesterday' }}" data-order="{{ loop.index }}"
+  {% if p.kind == 'request' %}
+    <article class="hp-post hp-request" id="r-{{ p.id }}" data-day="{{ 'today' if p.is_today else 'yesterday' }}" data-kind="request"
+             data-order="{{ loop.index }}" data-created="{{ p.created }}">
+      <div class="hp-score"><span class="hp-req-mark" aria-hidden="true">?</span></div>
+      <div class="hp-body">
+        <div class="hp-head"><span class="hp-tag request">Request</span><span class="muted small">{{ p.maker }} asks</span></div>
+        <h2>{{ p.text }}</h2>
+        <div class="hp-actions hp-answer"><span class="muted small">{% if p.answer_count %}{{ p.answer_count }} take{{ '' if p.answer_count == 1 else 's' }} in the feed{% else %}No takes yet: be the first{% endif %}</span>
+          <a class="rbtn primary hp-get" href="/make?request={{ p.id }}">Answer with your take</a></div>
+      </div>
+    </article>
+  {% else %}
+    <article class="hp-post" id="f-{{ p.id }}" data-kind="filter" data-id="{{ p.id }}" data-day="{{ 'today' if p.is_today else 'yesterday' }}" data-order="{{ loop.index }}"
              data-created="{{ p.created }}">
       <div class="hp-score">
-        {% if p.rank %}<span class="hp-rank">#{{ p.rank }}</span>
-        <span class="hp-rating" title="Rating">{{ p.rating }}</span>
-        <span class="muted" title="Wins–losses">{{ p.wins }}–{{ p.games - p.wins }}</span>
-        {% else %}<span class="muted" title="Still being placed by votes">placing</span>{% endif %}
+        <button type="button" class="hp-vote up" data-v="1" aria-label="Upvote" aria-pressed="{{ 'true' if p.mine == 1 else 'false' }}">▲</button>
+        <span class="hp-points" title="Upvotes minus downvotes">{{ p.score }}</span>
+        <button type="button" class="hp-vote down" data-v="-1" aria-label="Downvote" aria-pressed="{{ 'true' if p.mine == -1 else 'false' }}">▼</button>
       </div>
       <div class="hp-body">
         <div class="hp-head">
           <span class="hp-tag {{ 'today' if p.is_today else 'yesterday' }}">{{ 'Today' if p.is_today else 'Yesterday' }}</span>
           {% for part in p.parts %}<span class="hp-tag">{{ part }}</span>{% endfor %}
           <span class="muted small">{{ p.maker }} · “{{ p.prompt }}”</span>
+          {% if p.answers_text %}<a class="hp-tag request" href="#r-{{ p.answers }}" title="{{ p.answers_text }}">Answers a request</a>{% endif %}
         </div>
         <h2>{{ p.title }}</h2>
         <div class="hp-shot">
@@ -52,15 +65,15 @@
             </div>
           </div>
           <div class="win-status"><span class="hp-src">Your webcam</span><span class="spacer"></span>
-            {% if p.rank %}<span>Rank {{ p.rank }}</span>{% endif %}<span>{{ p.games }} vote{{ '' if p.games == 1 else 's' }}</span></div>
+            <span>Rank {{ p.rank }}</span></div>
         </div>
         <div class="hp-actions">
-          {% if p.votable %}<a class="rbtn" href="/vote/{{ p.day }}">Vote</a>{% endif %}
           <button type="button" class="rbtn hp-share" data-url="/#f-{{ p.id }}">Share</button>
           <a class="rbtn primary hp-get" href="/make?try={{ p.id }}">Open in editor</a>
         </div>
       </div>
     </article>
+  {% endif %}
   {% endfor %}
     <p class="hp-empty" id="hp-empty" {% if posts %}hidden{% endif %}>
       No filters here yet. <a href="/make">Make the first one</a>.</p>
@@ -79,14 +92,13 @@
     <div class="win-body hp-fotd">
       <p class="hp-fotd-title"><strong>{{ fotd.text if fotd else 'No prompt today' }}</strong>
         {% if fotd %}<span class="hp-live" aria-hidden="true"></span><span class="muted small">LIVE</span>{% endif %}</p>
-      <p>{% if fotd %}Make a filter for today’s prompt and post it before midnight (Pacific). Voting stays open through tomorrow.
+      <p>{% if fotd %}Make a filter for today’s prompt and post it before midnight (Pacific). Vote with ▲ ▼ on each filter, through tomorrow.
         {% else %}There’s no prompt today. Yesterday’s filters are still open for votes.{% endif %}</p>
       {% if fotd %}<p class="hp-fotd-meta"><span>{{ fotd.count }} entr{{ 'y' if fotd.count == 1 else 'ies' }}</span>
         <span>Ends in <span id="hp-ends" data-secs="{{ ends_in }}">{{ '%d:%02d:%02d' % (ends_in // 3600, ends_in % 3600 // 60, ends_in % 60) }}</span></span></p>
       <div class="hp-fotd-btns">
         <button type="button" class="rbtn" id="show-today">Today’s filters</button>
-        {% if fotd.count >= 2 %}<a href="/vote/{{ fotd.day }}" class="rbtn">Vote on today</a>
-        {% else %}<a href="/make" class="rbtn">Post a take</a>{% endif %}
+        <a href="/make" class="rbtn">Post a take</a>
       </div>{% endif %}
       {% if past %}
       <p class="sec">Past days · winners</p>
@@ -140,12 +152,12 @@
                               : (a, b) => a.dataset.order - b.dataset.order;
     let n = 0;
     for (const p of posts.sort(by)) {
-      p.hidden = show !== 'all' && p.dataset.day !== show;
+      p.hidden = show === 'request' ? p.dataset.kind !== 'request' : show !== 'all' && p.dataset.day !== show;
       n += !p.hidden;
       list.insertBefore(p, empty);
     }
     if (posts.length) empty.hidden = n > 0;
-    count.textContent = n + (n === 1 ? ' filter' : ' filters');
+    count.textContent = n + (n === 1 ? ' post' : ' posts');
   }
   function group(sel, attr, set) {
     const btns = document.querySelectorAll(sel);
@@ -158,6 +170,19 @@
   group('[data-show]', 'show', v => show = v);
 
   list.addEventListener('click', e => {
+    const vote = e.target.closest('.hp-vote');
+    if (vote) {
+      const post = vote.closest('.hp-post'), was = vote.getAttribute('aria-pressed') === 'true';
+      fetch('/api/upvote', {method: 'POST', headers: {'content-type': 'application/json'},
+                            body: JSON.stringify({id: Number(post.dataset.id), value: was ? 0 : Number(vote.dataset.v)})})
+        .then(async r => {
+          const body = await r.json().catch(() => ({}));
+          if (!r.ok) { vote.title = body.detail || 'Vote failed'; post.querySelector('.hp-points').title = vote.title;
+                       post.classList.add('vote-refused'); setTimeout(() => post.classList.remove('vote-refused'), 1200); return; }
+          post.querySelector('.hp-points').textContent = body.score;
+          post.querySelectorAll('.hp-vote').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.v) === body.mine));
+        });
+    }
     const share = e.target.closest('.hp-share');
     if (share) {
       const url = new URL(share.dataset.url, location.href).href;

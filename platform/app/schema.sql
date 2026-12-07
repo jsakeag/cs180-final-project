@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS submissions (
     above      INTEGER,                   -- placement bounds (see ranking.py)
     below      INTEGER,
     created    TEXT NOT NULL,
-    ip         TEXT NOT NULL DEFAULT ''
+    ip         TEXT NOT NULL DEFAULT '',
+    request    INTEGER                    -- the filter request it answers (requests.id), or NULL
 );
 CREATE INDEX IF NOT EXISTS submissions_day ON submissions(day, status);
 
@@ -62,3 +63,13 @@ CREATE TABLE IF NOT EXISTS requests (        -- "make a filter that looks like .
     ip       TEXT NOT NULL DEFAULT '',
     created  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS post_votes (      -- up / down votes on the feed (one per browser per filter)
+    submission  INTEGER NOT NULL REFERENCES submissions(id),
+    voter       TEXT NOT NULL,
+    value       INTEGER NOT NULL,             -- 1 or -1
+    ip          TEXT NOT NULL DEFAULT '',
+    created     TEXT NOT NULL,
+    PRIMARY KEY (submission, voter)
+);
+CREATE INDEX IF NOT EXISTS post_votes_time ON post_votes(created);

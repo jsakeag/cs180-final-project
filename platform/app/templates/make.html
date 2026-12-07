@@ -74,6 +74,8 @@
             <small>{% if prompt %}{{ prompt }} · {{ time_left }} Left{% else %}No Prompt Today{% endif %}</small></span>
         </label>
       </div>
+      {% if asked %}<p class="dest answering" id="answering" data-request="{{ asked.id }}"><span><strong>Answering A Request</strong>
+        <small>“{{ asked.text }}”</small></span></p>{% endif %}
       <p id="status" class="muted" aria-live="polite"></p>
       <p class="muted small">Your camera and photos stay on your device: only the filter's settings are uploaded.</p>
       </div>

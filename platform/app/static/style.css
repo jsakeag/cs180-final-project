@@ -529,3 +529,18 @@ label.rbtn { display: inline-block; }
 .vote-actions { display: flex; gap: .5rem; justify-content: center; margin: .9rem 0 0; }
 .vote-status { text-align: center; min-height: 1.2em; margin: .5rem 0 0; }
 .vote-done p { margin: 0 0 .5rem; }
+
+/* feed votes and requests */
+.hp-vote { width: 34px; height: 28px; border: 1px solid var(--line); border-radius: 3px; background: var(--paper); color: var(--ink);
+  font-size: 13px; line-height: 1; cursor: pointer; }
+.hp-vote:hover { background: var(--soft); }
+.hp-vote.up[aria-pressed=true] { background: var(--teal); }
+.hp-vote.down[aria-pressed=true] { background: var(--pink); }
+.hp-points { font-family: var(--serif); font-size: 20px; font-weight: 700; line-height: 1.2; }
+.vote-refused .hp-points { color: #c8372d; }
+.hp-tag.request { background: var(--pink); }
+.hp-req-mark { font-family: var(--serif); font-size: 24px; font-weight: 700; }
+.home-page .hp-request h2 { text-transform: none; letter-spacing: 0; font-size: 15px; line-height: 1.45; }
+.hp-answer { border: 1px dashed var(--line); border-radius: 4px; background: #fbeaec; padding: .45rem .5rem .45rem .7rem; }
+.dest.answering { background: #fbeaec; cursor: default; margin: .5rem 0 0; }
+a.hp-tag { text-decoration: none; }

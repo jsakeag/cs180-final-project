@@ -85,6 +85,8 @@ def init():
         for table in ('makers', 'submissions'):         # added after launch: ALTER existing databases
             if 'ip' not in {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN ip TEXT NOT NULL DEFAULT ''")
+        if 'request' not in {r['name'] for r in db.execute('PRAGMA table_info(submissions)')}:
+            db.execute('ALTER TABLE submissions ADD COLUMN request INTEGER')   # the filter request it answers
 
 
 @contextmanager

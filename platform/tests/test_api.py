@@ -66,10 +66,10 @@ def upload(client, token, text):
 
 def test_pages(env):
     client, C, M = env
-    for path in ['/', '/make', f'/vote/{TODAY}']:
+    for path in ['/', '/make']:
         assert client.get(path).status_code == 200, path
-    r = client.get('/vote/2026-11-01', follow_redirects=False)
-    assert r.status_code == 303 and r.headers['location'] == '/'                       # closed -> the feed
+    r = client.get(f'/vote/{TODAY}', follow_redirects=False)
+    assert r.status_code == 301 and r.headers['location'] == '/'                       # voting is on the feed now
 
 
 def test_old_pages_are_gone(env):
@@ -81,7 +81,7 @@ def test_old_pages_are_gone(env):
     r = client.get('/f/12', follow_redirects=False)
     assert r.status_code == 301 and r.headers['location'] == '/#f-12'                   # lands on the post
     assert client.post('/join', data={'name': 'Ada'}).status_code == 405
-    for path in ['/', '/make', f'/vote/{TODAY}']:
+    for path in ['/', '/make']:
         page = client.get(path).text
         for gone in ('href="/archive', 'href="/credits', 'href="/join', 'href="/login', 'href="/day/', 'href="/f/'):
             assert gone not in page, (path, gone)
@@ -254,49 +254,6 @@ def seed(C, n, day=TODAY.isoformat(), maker_voter=None):
         return [r[0] for r in db.execute('SELECT id FROM submissions WHERE maker = ? ORDER BY id', (mid,))]
 
 
-def test_voting_flow(env):
-    client, C, M = env
-    ids = seed(C, 4)
-    client.get(f'/vote/{TODAY}')                              # sets the voter cookie
-    seen = set()
-    while True:
-        m = client.get('/api/matchup', params={'day': TODAY.isoformat()}).json()
-        if m['done']:
-            break
-        pair = frozenset((m['a']['id'], m['b']['id']))
-        assert pair not in seen
-        seen.add(pair)
-        r = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': m['a']['id'], 'b': m['b']['id'],
-                                           'winner': min(pair), 'photo': 'webcam'})
-        assert set(m['a']) == {'id', 'title', 'maker', 'rating', 'games', 'wins', 'placed', 'parts'}   # no pictures
-        assert r.status_code == 200, r.text
-    assert len(seen) == 6                                     # every pair once
-    again = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
-                                           'photo': 'webcam'})
-    assert again.status_code == 409
-    with C.closing() as db:
-        rows = {r['id']: r for r in db.execute('SELECT * FROM submissions')}
-        assert all(r['placed'] for r in rows.values())
-        assert rows[ids[0]]['rating'] == max(r['rating'] for r in rows.values())   # lowest id always won
-
-
-def test_no_voting_on_own_or_closed(env):
-    client, C, M = env
-    client.get('/')                                           # cookie
-    voter = M.voter_id(type('R', (), {'cookies': client.cookies})())
-    mine = seed(C, 2, maker_voter=voter)
-    others = seed(C, 1)
-    m = client.get('/api/matchup', params={'day': TODAY.isoformat()}).json()
-    assert m['done']                                          # only one filter that isn't mine
-    r = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': mine[0], 'b': others[0], 'winner': mine[0],
-                                       'photo': 'webcam'})
-    assert r.status_code == 403
-    old = seed(C, 2, day='2026-11-01')
-    r = client.post('/api/vote', json={'day': '2026-11-01', 'a': old[0], 'b': old[1], 'winner': old[0],
-                                       'photo': 'webcam'})
-    assert r.status_code == 409
-
-
 def test_first_post_links_the_browser(env):
     client, C, M = env
     client.cookies.clear()
@@ -305,18 +262,6 @@ def test_first_post_links_the_browser(env):
     voter = M.voter_id(type('R', (), {'cookies': client.cookies})())
     with C.closing() as db:
         assert voter and db.execute('SELECT voter FROM makers').fetchone()[0] == voter
-
-
-def test_votes_need_a_cookie(env):
-    client, C, M = env
-    ids = seed(C, 2)
-    client.cookies.clear()
-    r = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
-                                       'photo': 'webcam'})
-    assert r.status_code == 403
-    client.cookies.set('voter', 'forged.000')
-    assert client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
-                                          'photo': 'webcam'}).status_code == 403
 
 
 def test_web_editor_flow(env):
@@ -458,20 +403,42 @@ def test_submit_left_label(env):
     assert C.submit_left_label(at.replace(hour=23, minute=15)) == '45m'
 
 
-def test_votes_say_what_they_were_seen_on(env):
+def test_feed_votes(env):
     client, C, M = env
-    ids = seed(C, 2)
-    client.get(f'/vote/{TODAY}')
-    bad = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0], 'photo': 'parrots'})
-    assert bad.status_code == 400                                               # test photos are gone
-    ok = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0], 'photo': 'photo'})
-    assert ok.status_code == 200
-    with C.closing() as db:
-        assert db.execute('SELECT photo FROM votes').fetchone()[0] == 'photo'
+    ids = seed(C, 3)
+    client.cookies.clear()
+    vote = lambda sid, v: client.post('/api/upvote', json={'id': sid, 'value': v})
+    assert vote(ids[0], 1).status_code == 403                                   # no voter cookie yet
+    client.get('/')
+    assert vote(ids[1], 1).json() == {'id': ids[1], 'score': 1, 'mine': 1}
+    assert vote(ids[1], 1).json()['score'] == 1                                 # one vote per browser
+    assert vote(ids[2], -1).json()['score'] == -1
+    assert vote(ids[1], -1).json()['score'] == -1                               # changed its mind
+    assert vote(ids[1], 0).json() == {'id': ids[1], 'score': 0, 'mine': 0}      # cleared
+    assert vote(ids[0], 1).status_code == 200
+    page = client.get('/').text
+    assert page.index(f'id="f-{ids[0]}"') < page.index(f'id="f-{ids[1]}"') < page.index(f'id="f-{ids[2]}"')   # by score
+    assert vote(ids[0], 2).status_code == 400 and vote(999, 1).status_code == 404
+    old = seed(C, 1, day='2026-11-01')
+    assert vote(old[0], 1).status_code == 409                                   # closed day
 
 
-def test_vote_page_draws_live(env):
+def test_no_votes_on_your_own(env):
     client, C, M = env
-    page = client.get(f'/vote/{TODAY}').text
-    assert '<script type="module" src="/static/vote.js">' in page and 'id="cam-on"' in page and '<img' not in page
-    assert client.get('/static/editor/live.js').status_code == 200
+    client.get('/')
+    voter = M.voter_id(type('R', (), {'cookies': client.cookies})())
+    mine = seed(C, 1, maker_voter=voter)
+    assert client.post('/api/upvote', json={'id': mine[0], 'value': 1}).status_code == 403
+
+
+def test_answering_a_request(env):
+    client, C, M = env
+    join(client, 'Ada')
+    rid = client.post('/api/requests', json={'text': 'Flash on, 2003 point-and-shoot'}).json()['id']
+    page = client.get('/').text
+    assert f'id="r-{rid}"' in page and f'/make?request={rid}' in page and 'No takes yet' in page
+    assert 'Answering A Request' in client.get(f'/make?request={rid}').text
+    assert client.post('/api/submissions', params={'request': 999}, content=bundle_json('X')).status_code == 404
+    sid = client.post('/api/submissions', params={'request': rid}, content=bundle_json('Flashy')).json()['id']
+    page = client.get('/').text
+    assert f'href="#r-{rid}"' in page and '1 take in the feed' in page and f'id="f-{sid}"' in page

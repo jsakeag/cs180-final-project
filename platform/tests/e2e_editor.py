@@ -129,9 +129,7 @@ def main(server):
         assert look['name'] == 'golden' and abs(look['controls']['fade'] - .42) < 1e-6, look
         pg.goto(f'{server}/make')
         pg.wait_for_function('window.__editor && window.__editor.ready()')
-        assert pg.locator('#layers .layer').count() == n + 2, 'draft not restored'
-        assert 'on' in pg.get_attribute('#look-strip .tile:has-text("golden")', 'class'), 'colour not restored'
-        assert pg.evaluate('window.__editor.colour().toJSON()')['p'] == colour['p']
+        assert pg.locator('#layers .layer').count() == 0, 'after posting, the editor should start blank'
         pg.goto(f'{server}/make?try={sid}')                  # "Try it": the submitted look comes back
         pg.wait_for_function("window.__editor && window.__editor.colour().match")
         tried = pg.evaluate('window.__editor.colour().toJSON()')
