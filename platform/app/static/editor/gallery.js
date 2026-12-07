@@ -1,4 +1,4 @@
-// The preset gallery under the preview (as Filter Studio's strip): every colour preset and CS180 look, and every
+// The preset tiles in the layer cards (as Filter Studio's strip): every colour preset and CS180 look, and every
 // face lens, drawn on the picture you're editing. Colour tiles are rendered with look.js on a small centre crop
 // (exactly what the preview does, at thumbnail size); lens tiles with a second WebGL renderer on a crop around the face.
 import * as Look from './look.js';
@@ -41,14 +41,15 @@ export class Gallery {
       return b;
     };
     document.querySelector('#preset-strip').replaceChildren(...Object.keys(Look.PRESETS).map(name =>
-      tile('preset', name, name === 'Original' ? 'No preset' : name, `Start from the “${name}” preset`,
-           () => this.colour.applyPreset(name))));
+      tile('preset', name, name === 'Original' ? 'None' : name,
+           name === 'Original' ? 'No look: back to the plain picture' : `Start from the “${name}” preset`,
+           () => { if (name === 'Original' && this.colour.match) this.colour.pick(''); this.colour.applyPreset(name); })));
     document.querySelector('#look-strip').replaceChildren(...this.colour.looks.map(l =>
       tile('look', l.name, l.name, `The CS180 “${l.name}” look, fitted to your picture (click again to remove it)`,
            () => this.colour.pick(this.isLook(l.name) ? '' : `look:${l.name}`))));
     document.querySelector('#look-group').hidden = !this.colour.looks.length;
-    document.querySelector('#lens-strip').replaceChildren(...Object.entries(this.lenses).map(([name, label]) =>
-      tile('lens', name, label, name === 'none' ? 'No face lens' : `The “${label}” face lens`, () => this.onLens(name))));
+    document.querySelector('#lens-strip').replaceChildren(...Object.entries(this.lenses).filter(([name]) => name !== 'none')
+      .map(([name, label]) => tile('lens', name, label, `The “${label}” face shape`, () => this.onLens(name))));
     this.mark();
   }
 
@@ -128,7 +129,8 @@ export class Gallery {
   }
 
   mark() {
-    for (const [name, t] of Object.entries(this.tiles.preset)) t.b.classList.toggle('on', name === this.colour.preset);
+    const c = this.colour, plain = !c.preset && !c.match && c.neutral;
+    for (const [name, t] of Object.entries(this.tiles.preset)) t.b.classList.toggle('on', name === c.preset || (plain && name === 'Original'));
     for (const [name, t] of Object.entries(this.tiles.look)) t.b.classList.toggle('on', this.isLook(name));
     const lens = this.lensName();
     for (const [name, t] of Object.entries(this.tiles.lens)) t.b.classList.toggle('on', name === lens);

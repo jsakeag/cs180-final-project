@@ -9,22 +9,25 @@ the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. 
 a photo of your own (neither leaves your device), and a new filter starts plain. It has:
 
 - **Top bar** (the page header): **← Filter of the Day** back to the site (today's filters, voting, the archive);
-  Webcam, **Open Photo**, **Match a Look** (copy the colours and light of a photo you love); undo / redo (⌘Z, ⇧⌘Z,
-  or Ctrl+Z, Ctrl+Y); **Compare** (hold it, or hold Space, to see the original); **Export LUT** (the colour as a .cube
-  for Lightroom, Premiere, CapCut, Resolve, ...) and **Save Photo** (the picture with your filter, full size).
-- **Gallery** under the preview: every colour preset (Faded Film, Golden Hour, Moody Teal, ...), CS180 look and face
-  lens (big eyes, slim, smile, alien, ...), drawn on your own picture. Click one to use it; click a look again to
-  remove it.
-- **Panel** on the right, top to bottom:
-  - **Strength:** Overall (the whole colour change) and, when a look is matched, Look amount, Copy light and Copy
-    colors (the matched look only).
-  - **Title** of your filter.
-  - **Face lens:** the lens in use, **Edit the mesh** to drag the face's points yourself (with undo), and **Reset
-    the mesh** to put the face back as it was.
-  - **Colour:** what's matched (with **Remove**), and light, colour, split toning, fade, clarity and texture sliders.
-  - **Layers:** glow, blur, black & white, film grain, vignette, colour wash, gradient, texture image and face paint,
-    each with a blend mode and opacity, and optionally masked to part of the face (lips, eyes, skin, background, ...).
-    **Start from…** has ready-made layer stacks.
+  **Webcam** / **Open Photo**; undo / redo (⌘Z, ⇧⌘Z, or Ctrl+Z, Ctrl+Y); **Export LUT** (the colour as a .cube for
+  Lightroom, Premiere, CapCut, Resolve, ...) and **Save Photo** (the picture with your filter, full size).
+- **Preview:** a badge for the source (live webcam or your photo), the layer count ("3 layers · 2 face"),
+  **Compare** (hold it, or hold Space, to see the original) and, on the webcam, **Freeze frame**.
+- **Name it and post** under the preview: the filter's name, **Post filter**, your name (first time only) and where
+  it goes (today's prompt, with the time left).
+- **Layers** panel on the right, the top layer first. Effect layers can be dragged (or moved with the arrows) to
+  reorder them; each card has show / hide and remove, and one card is open at a time.
+  - **Image** (always there): the colour. **Start from a look**: **Match photo** (copy the colours and light of a
+    photo you love), None, the colour presets (Faded Film, Golden Hour, Moody Teal, ...) and the CS180 looks, drawn on
+    your own picture. Then **Adjust** (strength, brightness, warmth, contrast, saturation), **Color grading**
+    (shadow and highlight tints), **Detail** (grain, sharpness, vignette; grain and vignette are effect layers) and
+    **More adjustments** (tint, vibrance, fade, clarity, exact tint colours and amounts).
+  - **Face · Shape** (added from **+ Add a layer**): a face lens (big eyes, slim, smile, alien, ...) with an
+    **Amount**, **Edit the mesh** to drag the face's points yourself (with undo) and **Reset the mesh**. It always
+    applies first, under the colour and the effect layers.
+  - **Effect layers** (**+ Add a layer**): face paint, glow, blur, black & white, film grain, vignette, colour wash,
+    gradient and texture image, each with a blend mode and opacity, and optionally masked to part of the face (lips,
+    eyes, skin, background, ...). The same menu has ready-made layer stacks.
 
 Submitting sends only the filter (its settings, plus any texture image or face paint). The server renders it on 30
 fixed test photos (15 of people, 15 without) for 1v1 voting. Each filter's page has **Try it** (open it in the

@@ -61,6 +61,14 @@ def closes_at(day):
     return dt.datetime(d.year, d.month, d.day, tzinfo=TZ)
 
 
+def submit_left_label(at=None):
+    """'9h' / '45m': how long until today's prompt stops taking filters (midnight Pacific), for the editor."""
+    at = at or now()
+    d = at.date() + dt.timedelta(days=1)
+    mins = max(0, int((dt.datetime(d.year, d.month, d.day, tzinfo=TZ) - at).total_seconds() // 60))
+    return f'{mins // 60}h' if mins >= 60 else f'{mins}m'
+
+
 def closes_label(day):
     """'Wed midnight': the end of voting on `day`, for pages."""
     return (closes_at(day) - dt.timedelta(minutes=1)).strftime('%a') + ' midnight'

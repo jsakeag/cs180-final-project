@@ -60,6 +60,7 @@ def main(server):
         assert 'on' in pg.get_attribute('#look-strip .tile:has-text("golden")', 'class')
         assert pg.evaluate('''() => [...document.querySelectorAll('#preset-strip canvas, #lens-strip canvas')]
             .every(c => c.getContext('2d').getImageData(84, 84, 1, 1).data[3] > 0)'''), 'gallery tiles not drawn'
+        pg.select_option('#add', 'lens')                                     # "Add a layer" → Face shape
         pg.locator('#lens-strip .tile', has_text='Alien').click()
         assert pg.evaluate('window.__editor.lens()')['name'] == 'alien' and 'on' in pg.get_attribute('#lens-strip .tile:has-text("Alien")', 'class')
         pg.click('#undo')
@@ -67,7 +68,7 @@ def main(server):
         # the face mesh: a preset, a drag, then "Reset the mesh" (and Undo brings it back)
         assert pg.locator('#mesh-reset').is_hidden()
         pg.locator('#lens-strip .tile', has_text='Big eyes').click()
-        assert pg.inner_text('#lens-name') == 'Big eyes'
+        assert pg.inner_text('#lens-name') == 'Big eyes · 100%'
         pg.click('#edit-mesh')
         x, y = pg.evaluate('''() => {                     // the nose tip on screen (the preview is letterboxed)
             const c = document.querySelector('#preview'), r = c.getBoundingClientRect(), [px, py] = window.__editor.shown()[1];
@@ -91,6 +92,7 @@ def main(server):
         pg.click('#undo'); assert layers() == k, 'undo did not remove the layer'
         pg.keyboard.press('Control+Shift+z'); assert layers() == k + 1, 'redo key did not bring it back'
         pg.keyboard.press('Control+z'); assert layers() == k
+        pg.click('#image-layer .layer-head')                         # open the Image layer card
         with pg.expect_file_chooser() as fc:
             pg.click('#match-look')
         fc.value.set_files(str(photos / 'parrots.jpg')); pg.wait_for_timeout(800)
@@ -117,7 +119,7 @@ def main(server):
             pg.wait_for_selector('#status a', timeout=60000)
         except Exception:
             raise SystemExit('submit failed: ' + pg.inner_text('#status'))
-        assert pg.inner_text('#submit') == f'Submit as {name}' and 'token' in pg.inner_text('#status')
+        assert f'Posting as {name}' in pg.inner_text('.post-card') and 'token' in pg.inner_text('#status')
         sid = pg.get_attribute('#status a', 'href').rstrip('/').split('/')[-1]
         look = pg.evaluate(f"fetch('/api/filters/{sid}/bundle').then(r => r.json())")['bundle']['look']
         assert look['name'] == 'golden' and abs(look['controls']['fade'] - .42) < 1e-6, look

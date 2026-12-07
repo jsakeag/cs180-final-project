@@ -81,7 +81,8 @@ def test_api_looks(env):
     looks = client.get('/api/looks').json()
     assert looks and all(f['format'] == 'photofilter-1' and 'source' not in f for f in looks)
     assert 'golden' in {f['name'] for f in looks}
-    assert 'id="look-strip"' in client.get('/make').text
+    page = client.get('/make').text
+    assert 'id="look-strip"' in page and 'Golden hour · ' in page and ' left' in page     # Post it to: prompt + time left
 
 
 def test_join(env):
@@ -103,7 +104,7 @@ def test_submit_with_just_a_name(env):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['name'] == 'Grace Hopper' and body['token']
-    assert 'Submit as Grace Hopper' in client.get('/make').text                   # cookie set
+    assert 'Posting as <strong>Grace Hopper</strong>' in client.get('/make').text                   # cookie set
     r = client.post('/api/submissions', content=bundle_json('Second'))            # now signed in: no name needed
     assert r.status_code == 200 and 'token' not in r.json()
     client.cookies.clear()
@@ -275,7 +276,7 @@ def test_web_editor_flow(env):
     client, C, M = env
     token = join(client, 'Ada')
     page = client.get('/make')
-    assert page.status_code == 200 and 'Submit as Ada' in page.text
+    assert page.status_code == 200 and 'Posting as <strong>Ada</strong>' in page.text
     starters = client.get('/api/starters').json()
     film = next(s for s in starters if s['name'] == 'film')
     assert all(L['type'] != 'image' and 'path' not in L for s in starters for L in s['layers'])
@@ -298,7 +299,7 @@ def test_web_editor_flow(env):
     assert client.post('/api/submissions', json=b).status_code == 401
     r = client.post('/login', data={'token': token}, follow_redirects=False)
     assert r.status_code == 303 and r.headers['location'] == '/make'
-    assert 'Submit as Ada' in client.get('/make').text
+    assert 'Posting as <strong>Ada</strong>' in client.get('/make').text
     assert client.post('/login', data={'token': 'nope'}).text.count('match anyone') == 1
 
 
@@ -306,7 +307,7 @@ def test_forged_maker_cookie(env):
     client, C, M = env
     join(client, 'Ada')
     client.cookies.set('maker', '1.0000')
-    assert 'Submit as' not in client.get('/make').text
+    assert 'Posting as' not in client.get('/make').text
 
 
 def test_face_regions_export_matches_python():
@@ -403,3 +404,10 @@ def test_try_it(env):
         db.execute("UPDATE submissions SET status = 'hidden' WHERE id = ?", (sid,))
     assert client.get(f'/api/filters/{sid}/bundle').status_code == 404       # hidden filters can't be tried
     assert client.get('/api/filters/999/bundle').status_code == 404
+
+
+def test_submit_left_label(env):
+    client, C, M = env
+    at = dt.datetime(2026, 12, 6, 15, 0, tzinfo=C.TZ)
+    assert C.submit_left_label(at) == '9h'
+    assert C.submit_left_label(at.replace(hour=23, minute=15)) == '45m'

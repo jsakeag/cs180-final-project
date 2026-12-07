@@ -11,14 +11,31 @@ const TABLE = 33;                                       // look table size while
 const FINE_TABLE = 65;                                  // ...and once the sliders stop (sharp looks need it)
 const FINE_MS = 150;
 const REFIT_MS = 1000;                                  // webcam: refit the look to the picture this often
-const SECTIONS = Look.SLIDERS
-  .filter(([name]) => name !== 'Overall')
-  .map(([name, items]) => [name === 'Detail & effects' ? 'Detail' : name, items.filter(i => !SKIP.has(i[0]))])
-  .filter(([, items]) => items.length);
-const STRENGTH = ['strength', 'Overall', 0, 100, 'How much of the whole colour change to apply: the matched look, the sliders, split toning and fade. (Look amount is only the matched look.)'];
+const SLIDER = Object.fromEntries(Look.SLIDERS.flatMap(([, items]) => items).map(i => [i[0], i]));
+const STRENGTH = ['strength', 'Strength', 0, 100, 'How much of the whole colour change to apply: the matched look, the sliders, split toning and fade. (Look amount is only the matched look.)'];
+// The Image layer's sections (as the mock): the main sliders, colour grading swatches, detail; the rest under "More".
+const ADJUST = ['exposure', 'warmth', 'contrast', 'saturation'];
+const MORE = ['tint', 'vibrance', 'fade', 'clarity', 'shadow_hue', 'shadow_amt', 'highlight_hue', 'highlight_amt'];
+const BIPOLAR = new Set(KEYS.filter(k => SLIDER[k]?.[2] < 0));          // -100..100 sliders show 0..100% (50% = unchanged)
+// Colour grading swatches: [hue, amount when picked, CSS colour]. The first (empty) swatch is "none".
+const SWATCHES = {
+  shadow: [[220, 40, '#2f5bea'], [180, 45, '#14857f'], [275, 40, '#7a3fd0'], [28, 40, '#8b5a2b']],
+  highlight: [[40, 40, '#f0b03a'], [340, 35, '#f29ab5'], [45, 20, '#efe3c4'], [195, 35, '#a8d8ec']],
+};
+// Detail: grain and vignette are effect layers in this editor (as the presets make them); these sliders drive the
+// first such layer, adding it when moved up from 0 and removing it at 0.
+const LAYER_DETAIL = {
+  grain: {label: 'Grain', key: 'amount', max: .2, add: {size: 1.5, mono: true}},
+  vignette: {label: 'Vignette', key: 'amount', max: 1, add: {radius: .25, softness: .6, color: '#000000'}},
+};
 // A stand-in reference for looks with no matched photo (sliders only): matching is then off (strength 0).
 const NEUTRAL_STATS = Look.referenceStats(Look.sampleImage(64, 64));
 
+// Range inputs show their value as a filled track (style.css reads --p).
+export function fill(input) {
+  const lo = Number(input.min) || 0, hi = Number(input.max) || 100;
+  input.style.setProperty('--p', `${(100 * (Number(input.value) - lo)) / (hi - lo || 1)}%`);
+}
 function defaults() { return Object.fromEntries(KEYS.map(k => [k, Look.DEFAULTS[k]])); }
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -38,8 +55,10 @@ const roundAll = v => Array.isArray(v) ? v.map(roundAll)
 export class Colour {
   // renderer: StackRenderer. onChange(save): something changed (save = the user changed it, so keep the draft).
   // ensureLayer(type, params): add a layer of that type, or update the first one (presets' grain / vignette).
-  constructor({renderer, onChange, ensureLayer}) {
-    Object.assign(this, {renderer, onChange, ensureLayer});
+  // layers: {get(type) -> layer or undefined, remove(type)} for the Detail sliders' grain / vignette layers.
+  constructor({renderer, onChange, ensureLayer, layers}) {
+    Object.assign(this, {renderer, onChange, ensureLayer, layers});
+    this.hidden = false;          // the Image layer's eye: hide the colour change (it isn't posted either)
     this.p = defaults();
     this.match = null;            // the reference being matched: {name, kind: 'look' | 'photo', stats}
     this.extras = null;           // a CS180 look's tonal zones / HSL (no sliders for those), or null
@@ -99,14 +118,14 @@ export class Colour {
   // on the webcam, which refits every second.
   update(save = true) {
     clearTimeout(this.fineTimer);
-    const stage = this.neutral ? null : Look.lookStage(this.params(), this.fitted(), TABLE);
+    const stage = this.neutral || this.hidden ? null : Look.lookStage(this.params(), this.fitted(), TABLE);
     this.renderer.setLook(stage);
     this.onChange(save);
     if (stage && !(this.source instanceof HTMLVideoElement)) this.fineTimer = setTimeout(() => this.refine(), FINE_MS);
   }
   refine() {
     clearTimeout(this.fineTimer);
-    if (this.neutral) return;
+    if (this.neutral || this.hidden) return;
     this.renderer.setLook(Look.lookStage(this.params(), this.fitted(), FINE_TABLE));
     this.onChange(false);
   }
@@ -119,15 +138,83 @@ export class Colour {
     $('#colour-reset').onclick = () => { this.fromJSON(null); this.update(); };
     const ms = $('#match-sliders');
     for (const s of Look.MATCH_SLIDERS) ms.append(this.row(...s));
+    const sec = (name, ...kids) => [el('p', {className: 'sec'}, name), el('div', {className: 'ctl-group'}, ...kids)];
     const host = $('#colour-sliders');
-    for (const [name, items] of SECTIONS) {
-      const mark = el('span', {className: 'changed'});
-      const group = el('div', {className: 'ctl-group'}, ...items.map(i => this.row(...i)));
-      host.append(el('details', {}, el('summary', {}, name, mark), group));
-      this.ui.sections.push({keys: items.map(i => i[0]), mark});
-    }
-    $('#strength-sliders').append(this.row(...STRENGTH));      // with the match sliders, at the top of the panel
+    host.append(...sec('Adjust', this.row(...STRENGTH), ...ADJUST.map(k => this.row(...SLIDER[k]))));
+    host.append(...sec('Color grading', this.swatches('shadow', 'Shadows'), this.swatches('highlight', 'Highlights')));
+    const texture = SLIDER.texture;
+    host.append(...sec('Detail', this.layerRow('grain'), this.row('texture', 'Sharpness', texture[2], texture[3], texture[4]),
+                       this.layerRow('vignette')));
+    const mark = el('span', {className: 'changed'});
+    host.append(el('details', {className: 'more'}, el('summary', {}, 'More adjustments', mark),
+                   el('div', {className: 'ctl-group'}, ...MORE.map(k => this.row(...SLIDER[k])))));
+    this.ui.sections.push({keys: MORE, mark});
   }
+
+  swatches(which, label) {
+    const hueKey = `${which}_hue`, amtKey = `${which}_amt`;
+    const pick = (hue, amt) => {
+      if (amt) this.p[hueKey] = hue;
+      this.p[amtKey] = amt ? (this.p[amtKey] || amt) : 0;
+      this.preset = null; this.syncRow(hueKey); this.syncRow(amtKey); this.syncMarks(); this.update();
+    };
+    const none = el('button', {type: 'button', className: 'swatch none', title: `No ${which} tint`,
+                               'aria-label': `No ${which} tint`, onclick: () => pick(0, 0)});
+    const btns = SWATCHES[which].map(([hue, amt, css]) => {
+      const b = el('button', {type: 'button', className: 'swatch', title: `Tint the ${which}s`, 'aria-label': `${which} tint ${css}`,
+                              onclick: () => pick(hue, amt)});
+      b.style.background = css;
+      b.dataset.hue = hue;
+      return b;
+    });
+    this.ui[which] = {none, btns};
+    return el('div', {className: 'ctl swatches'}, el('span', {}, label), el('div', {className: 'swatch-row'}, none, ...btns));
+  }
+  syncSwatches() {
+    for (const which of ['shadow', 'highlight']) {
+      const u = this.ui[which];
+      if (!u) continue;
+      const amt = this.p[`${which}_amt`], hue = this.p[`${which}_hue`];
+      u.none.classList.toggle('on', !amt);
+      for (const b of u.btns) b.classList.toggle('on', !!amt && Number(b.dataset.hue) === hue);
+    }
+  }
+
+  layerRow(type) {
+    const d = LAYER_DETAIL[type];
+    const out = el('output', {});
+    const input = el('input', {type: 'range', min: 0, max: 100, step: 1, value: 0,
+      title: `Drives the ${d.label.toLowerCase()} effect layer`,
+      oninput: e => {
+        const v = Number(e.target.value);
+        out.value = `${v}%`; fill(input);
+        if (v > 0) this.ensureLayer(type, {...(this.layers.get(type) ? {} : d.add), [d.key]: round(d.max * v / 100)});
+        else this.layers.remove(type);
+      }});
+    this.ui.detail = this.ui.detail || {};
+    this.ui.detail[type] = {input, out};
+    return el('label', {className: 'ctl'}, el('span', {}, d.label), input, out);
+  }
+  // The grain / vignette sliders follow their layers (added by presets, edited in their own cards, removed...).
+  syncLayers() {
+    for (const [type, d] of Object.entries(LAYER_DETAIL)) {
+      const u = this.ui.detail?.[type];
+      if (!u) continue;
+      const L = this.layers.get(type);
+      const v = L && L.visible !== false ? Math.round(Math.min(100, 100 * (L[d.key] || 0) / d.max)) : 0;
+      if (document.activeElement !== u.input) u.input.value = v;
+      u.out.value = `${v}%`; fill(u.input);
+    }
+  }
+
+  // The Image layer's subtitle: "Golden Hour · Brightness 56 · Warmth 78 · …"
+  summary() {
+    const name = this.match ? this.match.name : this.preset && this.preset !== 'Original' ? this.preset : 'No preset';
+    const pct = k => Math.round((this.p[k] + 100) / 2);
+    return [name, `Brightness ${pct('exposure')}`, `Warmth ${pct('warmth')}`, `Contrast ${pct('contrast')}`,
+            `Saturation ${pct('saturation')}`].join(' · ');
+  }
+  setHidden(h) { this.hidden = !!h; this.update(); }
 
   row(key, label, lo, hi, hint) {
     const out = el('output', {});
@@ -139,31 +226,39 @@ export class Colour {
       if (e.target.tagName === 'SPAN') { this.p[key] = Look.DEFAULTS[key]; this.syncRow(key); this.syncMarks(); this.update(); }
     });
     this.ui.sliders[key] = {input, out, lo};
+    fill(input);
     return row;
   }
   syncRow(key) {
     const s = this.ui.sliders[key], v = this.p[key];
     if (!s) return;
     s.input.value = v;
+    fill(s.input);
     if (Look.HUE_KEYS.includes(key)) {
       s.out.className = 'hue'; s.out.value = '';
       s.out.style.background = Look.rgbToHex(Look.hueToRgb(v));
     } else {
-      s.out.value = key === 'strength' || MATCH_KEYS.includes(key) ? `${v}%` : s.lo < 0 && v > 0 ? `+${v}` : `${v}`;
+      s.out.value = BIPOLAR.has(key) ? `${Math.round((v + 100) / 2)}%` : `${v}%`;
     }
   }
   syncMarks() {
     for (const s of this.ui.sections) {
       s.mark.textContent = s.keys.some(k => this.p[k] !== Look.DEFAULTS[k]) ? '• changed' : '';
     }
+    this.syncSwatches();
   }
   sync() {
     if (!this.ui.built) return;
     for (const k of KEYS) this.syncRow(k);
     this.syncMarks();
+    this.syncSwatches();
+    this.syncLayers();
     // What's matched (a CS180 look from the gallery, or a photo from Match a Look), with a way to remove it.
     const m = this.match;
     document.querySelector('#match-sliders').hidden = !m;
+    const tile = document.querySelector('#match-look');
+    tile?.classList.toggle('on', m?.kind === 'photo');
+    if (tile) tile.querySelector('span:last-child').textContent = m?.kind === 'photo' ? m.name : 'Match photo';
     const note = document.querySelector('#look-note');
     note.hidden = !m;
     note.replaceChildren(...(!m ? [] : [
@@ -218,7 +313,8 @@ export class Colour {
   }
 
   // ---- saving: drafts, the bundle's look, LUTs, "Try it" -------------------------------------------
-  toJSON() { return {p: this.p, match: this.match, extras: this.extras}; }
+  toJSON() { return {p: this.p, match: this.match, extras: this.extras, preset: this.preset || undefined,
+                     hidden: this.hidden || undefined}; }
   fromJSON(d) {
     this.p = defaults();
     for (const k of KEYS) if (Number.isFinite(d?.p?.[k])) this.p[k] = d.p[k];
@@ -227,14 +323,15 @@ export class Colour {
       ? {name: String(m.name || 'look').slice(0, 60), kind: m.kind === 'look' ? 'look' : 'photo', stats: m.stats} : null;
     this.extras = d?.extras && (d.extras.zones || d.extras.hsl) ? d.extras : null;
     this.model = null;
-    this.preset = null;
+    this.preset = d?.preset && Look.PRESETS[d.preset] ? d.preset : null;
+    this.hidden = !!d?.hidden;
     this.sync();
     this.refit(false);
   }
 
   // The bundle's "look": a photofilter-1 look (what make_filter.py writes, minus the source path), or null.
   bundleLook() {
-    if (this.neutral) return null;
+    if (this.neutral || this.hidden) return null;
     const controls = roundAll(Look.toControls(this.params(), this.extras));
     if (!this.match) controls.strength = 0;                // sliders only: no reference to match
     const look = {format: 'photofilter-1', name: (this.match?.name || 'colour').slice(0, 60),
