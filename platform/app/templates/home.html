@@ -101,11 +101,12 @@
         <a href="/make" class="rbtn">Post a take</a>
       </div>{% endif %}
       {% if past %}
-      <p class="sec">Past days · winners</p>
+      <p class="sec">{% if past[0].day %}Past days · winners{% else %}Sample filters{% endif %}</p>
       <div class="hp-past">
         {% for d in past %}
-        <figure title="{{ d.text }}{% if d.top %}: #1 {{ d.top.title }} by {{ d.top.maker }}{% endif %}">
-          <span class="hp-past-pic">{% if d.top %}<canvas class="hp-canvas" data-filter="{{ d.top.id }}"></canvas>{% endif %}</span>
+        <figure title="{{ d.text }}{% if d.top %}: #1 {{ d.top.title }} by {{ d.top.maker }}{% elif d.sample and d.day %}: no winner, so a sample filter ({{ d.sample }}){% endif %}">
+          <span class="hp-past-pic">{% if d.top or d.sample %}<canvas class="hp-canvas" data-fps="5"
+            data-filter="{{ d.top.id if d.top else 'starter:' ~ d.sample }}"></canvas>{% endif %}</span>
           <figcaption>{{ d.text }}</figcaption></figure>
         {% endfor %}
       </div>

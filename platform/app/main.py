@@ -207,6 +207,12 @@ def home(request: Request):
         for r in con.execute('SELECT day, text FROM prompts WHERE day < ? ORDER BY day DESC LIMIT 3', (today,)):
             board = leaderboard(con, r['day'])
             past.append(dict(day=r['day'], text=r['text'], top=board[0] if board else None))
+    # Past days without a winner (or no past days yet) show the editor's sample filters instead.
+    samples = [s['name'] for s in starters()]
+    for i, d in enumerate(past):
+        d['sample'] = None if d['top'] or not samples else samples[i % len(samples)]
+    if not past:
+        past = [dict(day=None, text=s.replace('_', ' ').title(), top=None, sample=s) for s in samples[:3]]
     now = C.now()
     midnight = dt.datetime.combine(now.date() + dt.timedelta(days=1), dt.time(), tzinfo=C.TZ)
     return page(request, 'home.html', days=days, posts=posts, past=past,

@@ -20,7 +20,17 @@ const init = () => (assets ||= Promise.all([loadRegions(), loadMesh(), loadPaint
 
 // ---- filters: a submitted bundle -> what the renderer takes ---------------------------------
 const filters = new Map();        // id -> Promise<filter>
+let starters = null;              // the editor's sample filters (/api/starters), for "starter:<name>" ids
 export function filter(id) {
+  if (!filters.has(id) && String(id).startsWith('starter:')) {
+    const name = String(id).slice(8);
+    starters ||= fetch('/api/starters').then(r => r.json());
+    filters.set(id, starters.then(list => {
+      const s = list.find(x => x.name === name);
+      if (!s) throw new Error('No such sample.');
+      return fromBundle({title: s.name, look: null, lens: null, stack: {layers: s.layers}, assets: {}});
+    }));
+  }
   if (!filters.has(id)) {
     filters.set(id, fetch(`/api/filters/${encodeURIComponent(id)}/bundle`)
       .then(r => { if (!r.ok) throw new Error('That filter isn’t available.'); return r.json(); })
@@ -34,8 +44,8 @@ async function fromBundle(b) {
   const layers = [];
   for (const L0 of b.stack?.layers || []) {
     const L = {blend: 'normal', opacity: 1, visible: true, ...L0};
-    const b64 = L.path?.startsWith('asset:') ? b.assets?.[L.path.slice(6)] : null;
-    delete L.path;
+    const b64 = L.path?.startsWith('asset:') ? b.assets?.[L.path.slice(6)] : L._b64 || null;
+    delete L.path; delete L._b64;
     if (L.type === 'image' || L.type === 'paint') {
       if (!b64) continue;
       const img = new Image();
@@ -112,7 +122,9 @@ export class Live {
   // canvas: where to draw. id: the filter. -> the view: set .before, or .usePhoto(photo) / .useWebcam().
   add(canvas, id) {
     const live = this;
+    const fps = Number(canvas.dataset.fps) || 0;      // data-fps: draw this view at most this often (0 = every turn)
     const v = {canvas, id, f: null, before: false, photo: null, visible: false, stage: null, fitAt: 0, onFail: () => {},
+               every: fps ? 1000 / fps : 0, drawnAt: 0,
                setBefore(on) { v.before = on; if (v.photo) live.drawPhoto(v); },
                usePhoto(photo) { v.photo = photo; v.stage = null; live.drawPhoto(v); },
                useWebcam() { v.photo = null; v.stage = null; v.fitAt = 0; if (!live.camera) live.clear(v); },
@@ -173,7 +185,8 @@ export class Live {
 
   tick() {
     if (!this.camera?.video) return;
-    const due = [...this.views].filter(v => v.visible && !v.photo && v.f);
+    const t0 = performance.now();
+    const due = [...this.views].filter(v => v.visible && !v.photo && v.f && t0 - v.drawnAt >= v.every);
     if (due.length) {
       const video = this.camera.video, w = video.videoWidth, h = video.videoHeight, k = Math.min(1, EDGE / Math.max(w, h));
       const g = this.grab;
@@ -195,6 +208,7 @@ export class Live {
         r.setLook(v.stage);
         r.render(v.f.layers, {before: v.before, face, lens: v.f.lens, seed: this.frame});
         this.blit(v, true);
+        v.drawnAt = now;
       }
       this.turn = (this.turn + PER_FRAME) % due.length;
     }
