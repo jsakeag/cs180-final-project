@@ -53,3 +53,12 @@ CREATE TABLE IF NOT EXISTS votes (
 );
 CREATE INDEX IF NOT EXISTS votes_voter ON votes(voter, day);
 CREATE INDEX IF NOT EXISTS votes_time ON votes(created);
+
+CREATE TABLE IF NOT EXISTS requests (        -- "make a filter that looks like ...", from the landing page
+    id       INTEGER PRIMARY KEY,
+    text     TEXT NOT NULL,
+    name     TEXT NOT NULL DEFAULT '',        -- optional, as given
+    voter    TEXT,                            -- the browser's voter cookie, if any
+    ip       TEXT NOT NULL DEFAULT '',
+    created  TEXT NOT NULL
+);

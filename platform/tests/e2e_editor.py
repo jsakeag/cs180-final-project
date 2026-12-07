@@ -117,12 +117,14 @@ def main(server):
         name = 'e2e ' + secrets.token_hex(2)
         pg.fill('#maker-name', name)
         pg.click('#submit')
-        try:
-            pg.wait_for_selector('#status a', timeout=60000)
+        try:                                                  # posted: straight back to the feed, at the new post
+            pg.wait_for_url('**/#f-*', timeout=60000)
         except Exception:
             raise SystemExit('submit failed: ' + pg.inner_text('#status'))
-        assert f'Posting as {name}' in pg.inner_text('.post-card') and 'token' in pg.inner_text('#status')
-        sid = pg.get_attribute('#status a', 'href').rstrip('/').split('/')[-1]
+        sid = pg.url.rsplit('#f-', 1)[1]
+        flash = pg.inner_text('#hp-flash')
+        assert 'e2e filter' in flash and 'token' in flash, flash   # first post: the upload token is shown once
+        assert pg.locator(f'#f-{sid} .hp-pic canvas').count() == 1
         look = pg.evaluate(f"fetch('/api/filters/{sid}/bundle').then(r => r.json())")['bundle']['look']
         assert look['name'] == 'golden' and abs(look['controls']['fade'] - .42) < 1e-6, look
         pg.goto(f'{server}/make')

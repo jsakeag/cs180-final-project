@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Submit a filter to Filter of the Day.
 
-    python3 submit.py --token TOKEN                     # once: save your upload token (from the site's /join page)
+    python3 submit.py --token TOKEN                     # once: save your upload token (shown in the editor after your first post)
     python3 submit.py --prompt                          # today's prompt
     python3 submit.py --look looks/golden.json --stack stacks/film.json --title "Golden hour" --dry-run
     python3 submit.py --look looks/golden.json --stack stacks/film.json --title "Golden hour"
@@ -73,7 +73,7 @@ def main():
     ap.add_argument('--dry-run', action='store_true', help='render on the test photos locally; no upload')
     ap.add_argument('--save', help='also write the bundle .json here')
     ap.add_argument('--prompt', action='store_true', help="show today's prompt and exit")
-    ap.add_argument('--token', help='save your upload token (from the /join page) and exit')
+    ap.add_argument('--token', help='save your upload token (shown in the editor after your first post) and exit')
     ap.add_argument('--server', help=f'site address (default {DEFAULT_SERVER}); saved with --token')
     args = ap.parse_args()
 
@@ -115,7 +115,7 @@ def main():
         return
     token = cfg.get('token')
     if not token:
-        raise SystemExit('no upload token: get one on the site (/join), then python3 submit.py --token TOKEN')
+        raise SystemExit('no upload token: post once from the editor on the site to get one, then python3 submit.py --token TOKEN')
     p = request(server, '/api/prompt/today', token)
     if not p['text']:
         raise SystemExit('there is no prompt today, so nothing to submit to')

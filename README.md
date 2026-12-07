@@ -5,10 +5,13 @@ Photo filters and Snapchat-style face lenses on your webcam.
 ## For teammates
 
 **Live site:** https://filters.142-93-20-186.sslip.io (Filter of the Day: a daily prompt, a filter editor in
-the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. The editor works on your webcam or
+the browser, 1v1 voting). The site is three pages: the **feed** at `/` (today's and yesterday's filters with a before /
+after toggle, today's prompt, past winners, and **Submit a request**, which opens a form for asking for a filter;
+list requests with `python -m app.admin requests`), the **editor** at `/make` and **voting** at `/vote/<day>`. Old
+links to the archive, day, filter, credits, join and login pages redirect to the feed. Nothing to install to use it: open **Make a filter**. The editor works on your webcam or
 a photo of your own (neither leaves your device), and a new filter starts plain. It has:
 
-- **Top bar** (the page header): **← Filter of the Day** back to the site (today's filters, voting, the archive);
+- **Top bar** (the page header): **← Filter of the Day** back to the site (today's filters, voting, requests);
   **Webcam** / **Open Photo**; undo / redo (⌘Z, ⇧⌘Z, or Ctrl+Z, Ctrl+Y); **Export LUT** (the colour as a .cube for
   Lightroom, Premiere, CapCut, Resolve, ...) and **Save Photo** (the picture with your filter, full size).
 - **Preview:** a badge for the source (live webcam or your photo), the layer count ("3 layers · 2 face"),
@@ -31,16 +34,16 @@ a photo of your own (neither leaves your device), and a new filter starts plain.
   - **Stack presets** loads a ready-made set of effect layers; **Reset all** removes every layer and resets the Image
     layer (Undo brings it back).
 
-Submitting sends only the filter (its settings, plus any face paint). The server renders it on 30
-fixed test photos (15 of people, 15 without) for 1v1 voting. Each filter's page has **Try it** (open it in the
-editor), **Download filter** (the whole filter as .json) and, if it has a colour look, **Download LUT (.cube)**
-(fitted to all the test photos).
+Submitting sends only the filter (its settings, plus any face paint): the server checks it and stores it, and the
+editor goes straight back to the feed. Nothing is rendered on the server. The feed and voting draw every filter in the
+browser (`app/static/editor/live.js`), live on the viewer's webcam, or on a photo they pick with a post's **Try it**
+button; **See before** shows the picture unfiltered. Webcam frames and photos never leave the device.
 
 **Code:** `main` has everything; day-to-day work happens on `keagan-filters` and is merged into `main`.
 
 | Folder | What |
 |---|---|
-| `filters/` | The Python filter code (colour looks, face lenses, masks, paint, effect layers) and the desktop tools. The server also uses it to render submissions. |
+| `filters/` | The Python filter code (colour looks, face lenses, masks, paint, effect layers) and the desktop tools. The server uses it to check submissions (`bundle.py check`). |
 | `platform/` | The website: FastAPI + SQLite app, the browser editor (`app/static/editor/`), deploy scripts. Plan and decisions: [`platform/PLAN.md`](platform/PLAN.md). |
 | `filter_studio/` | Filter Studio, the desktop photo filter and LUT maker: `python3 filter_studio/filter_studio.py`. On the website its presets are the editor's gallery, and its sliders, Match a Look and LUT export are in the editor. The colour engine is shared: `filters/photofilter.py` in Python, `platform/app/static/editor/look.js` in the browser (the editor reads the looks in `filters/looks/` from `/api/looks`). |
 | `notes.md` | Ideas for later. |
@@ -59,10 +62,10 @@ Browser checks (headless Chrome against a local server started with `FILTERS_DEV
 --port 8811`): `.venv/bin/python tests/parity.py` checks that the editor's preview matches the server's render for every
 starter, lens and colour look, and `.venv/bin/python tests/e2e_editor.py` clicks through the editor and submits.
 
-**Test photos** (`filters/testphotos/`, credits at `/credits` on the site): the people are hand-picked from the
-Kaggle "Human Faces" dataset, the rest are Kodak and Unsplash photos. To change them, edit `sources.json` and run
-`python3 filters/testphotos/build.py` (it needs the dataset in `data/Humans/`, downloaded by hand from Kaggle), then
-after deploying re-render the existing filters (`rerender` in [`platform/README.md`](platform/README.md)).
+**Test photos** (`filters/testphotos/`, credits in `filters/testphotos/photos.json`): used by the Python tools and the
+parity tests only; the website no longer shows them. The people are hand-picked from the Kaggle "Human Faces" dataset,
+the rest are Kodak and Unsplash photos. To change them, edit `sources.json` and run `python3 filters/testphotos/build.py`
+(it needs the dataset in `data/Humans/`, downloaded by hand from Kaggle).
 
 **Deploying** (`platform/deploy.sh`) needs SSH access to the droplet. Don't share keys. Send Keagan your **public**
 key (`cat ~/.ssh/id_ed25519.pub`; make one with `ssh-keygen -t ed25519` if you have none). Once it's added, put
@@ -74,7 +77,7 @@ Host cs180
     User root
 ```
 
-Running the site (prompts, hiding a submission, re-rendering) is in [`platform/README.md`](platform/README.md).
+Running the site (prompts, hiding a submission, filter requests) is in [`platform/README.md`](platform/README.md).
 The droplet also runs another app (mock-beli); `deploy.sh` only touches Filter of the Day.
 
 **Never commit:** private keys, the server's `/etc/filters.env` (it signs everyone's cookies), or any `.env` file.

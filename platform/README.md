@@ -1,7 +1,7 @@
 # Filter of the Day (platform)
 
 The website for the daily filter challenge: a prompt each day, filters made with `filters/` and uploaded with
-`filters/submit.py`, previews rendered on fixed test photos, and 1v1 voting (Elo with Beli-style placement).
+`filters/submit.py`, drawn live in the browser on the viewer's webcam or photo, and 1v1 voting (Elo with Beli-style placement).
 Design and decisions: [PLAN.md](PLAN.md).
 
 Live: https://filters.142-93-20-186.sslip.io
@@ -17,7 +17,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest httpx
 ```
 
 Submit to your local server: `cd ../filters && python3 submit.py --server http://127.0.0.1:8000 --token ...`
-(get a token at `/join`).
+(the editor shows your upload token after your first post).
 
 ## Deploy
 
@@ -36,8 +36,8 @@ $A prompt queue prompts.txt          # fill the next empty days, one line each
 $A prompt list
 $A makers
 $A hide 12                           # take a submission down
-$A rerender                          # re-render every filter (after changing the test photos)
+$A requests                          # filter requests from the feed's "Submit a request"
 journalctl -u filters -f             # logs
 ```
 
-Data: `/var/lib/filters` (SQLite + rendered previews). Backups: `/var/backups/filters` (14 days).
+Data: `/var/lib/filters` (SQLite + each filter's bundle). Backups: `/var/backups/filters` (14 days).

@@ -1,26 +1,40 @@
 {% extends "base.html" %}
 {% block title %}Vote · {{ text }}{% endblock %}
 {% block main %}
-<section class="prompt compact">
-  <p class="day">{{ day }} · voting closes {{ closes }}</p>
-  <h1>{{ text }}</h1>
-  <p class="sub">Which filter fits the prompt better? Tap one, or use ← → (↓ to skip). Hold <kbd>O</kbd> or the
-    Original button to see the photo unfiltered.</p>
-</section>
-<section id="arena" data-day="{{ day }}">
-  <div class="pair">
-    <button class="pick" id="pick-a" aria-label="Pick left"><img alt=""><span class="name"></span></button>
-    <button class="pick" id="pick-b" aria-label="Pick right"><img alt=""><span class="name"></span></button>
+<section class="win vote-win" aria-label="Vote">
+  <div class="win-bar"><span class="win-box" aria-hidden="true"></span><span class="win-title">Vote · {{ text }}</span><span class="win-box" aria-hidden="true"></span></div>
+  <div class="win-status">
+    <span>{{ 'Today' if day == today else 'Yesterday' }} · {{ day }}</span><span class="spacer"></span><span>Voting closes {{ closes }}</span>
   </div>
-  <p class="actions center">
-    <button class="button ghost" id="skip">Skip</button>
-    <button class="button ghost" id="orig">Original</button>
-  </p>
-  <p class="center muted" id="status"></p>
-</section>
-<section id="done" hidden class="prompt compact">
-  <h2>You've voted on every pair for now.</h2>
-  <p>New filters come in all day. <a href="/day/{{ day }}">See the standings</a>.</p>
+  <div class="win-body">
+    <p class="vote-help">Which filter fits the prompt better? Both are drawn on your webcam (or a photo you pick); it stays on
+      your device. Tap one, or use ← → (↓ to skip). Hold <kbd>O</kbd> or <strong>Original</strong> to see it unfiltered.</p>
+    <div id="arena" data-day="{{ day }}">
+      <div class="vote-stage">
+        <div class="pair">
+          <button class="pick" id="pick-a" aria-label="Pick left"><span class="pick-pic"><canvas class="hp-canvas"></canvas></span><span class="name"></span></button>
+          <button class="pick" id="pick-b" aria-label="Pick right"><span class="pick-pic"><canvas class="hp-canvas"></canvas></span><span class="name"></span></button>
+        </div>
+        <div class="hp-off vote-off" id="vote-off">
+          <p>Vote on your own face</p>
+          <div class="hp-req-btns"><button type="button" class="rbtn primary" id="cam-on">Turn on webcam</button>
+            <label class="rbtn">Use a photo<input type="file" accept="image/*" hidden class="use-photo"></label></div>
+          <p class="small" id="vote-note">Pictures stay on your device.</p>
+        </div>
+      </div>
+      <p class="vote-actions">
+        <button class="rbtn" id="skip">Skip</button>
+        <button class="rbtn" id="orig">Original</button>
+        <label class="rbtn">Use a photo<input type="file" accept="image/*" hidden class="use-photo"></label>
+        <button class="rbtn" id="use-cam" hidden>Back to webcam</button>
+      </p>
+      <p class="vote-status muted" id="status"></p>
+    </div>
+    <div id="done" hidden class="vote-done">
+      <p class="hp-fotd-title"><strong>You’ve voted on every pair for now.</strong></p>
+      <p>New filters come in all day. <a href="/">See the standings in the feed</a>.</p>
+    </div>
+  </div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/vote.js"></script>{% endblock %}
+{% block scripts %}<script type="module" src="/static/vote.js"></script>{% endblock %}

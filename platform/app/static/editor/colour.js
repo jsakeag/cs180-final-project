@@ -82,7 +82,7 @@ export class Colour {
   }
 
   // ---- the picture being edited ----------------------------------------------------------------
-  // The look is fitted to the picture on screen (the server fits it to each test photo the same way).
+  // The look is fitted to the picture on screen (the feed and voting fit it to the viewer's picture the same way).
   setSource(src, {force = true} = {}) {
     this.source = src;
     if (!this.match) return;

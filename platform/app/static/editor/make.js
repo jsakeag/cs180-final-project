@@ -201,7 +201,6 @@ function newLayer(type) {
 }
 
 // ---- sources: the webcam (default) or a photo from your device; both stay in the browser --------
-// (The site's test photos only appear after you submit: the server renders your filter on them.)
 async function loadOwnPhoto(file) {
   if (!file) return;
   stopCamera();
@@ -888,7 +887,7 @@ Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then((
   updateLensUI(); updateImageCard(); updateSourceUI(); updateCards();
   ready = true;
   commit();                                // undo's starting point
-  // The webcam is the default view; the test photos are the fallback (and what the site renders on).
+  // The webcam is the default view; "Open Photo" is the fallback.
   await startCamera();                     // if it fails, the status line offers "Open Photo"
   window.__editor.cameraTried = true;
 });
@@ -955,22 +954,20 @@ if (submit) submit.onclick = async () => {
   const name = nameInput ? nameInput.value.trim() : '';
   if (nameInput && name.length < 2) { status.textContent = 'Add your name (shown with your filter).'; nameInput.focus(); return; }
   submit.disabled = true;
-  status.textContent = 'Rendering on all 30 test photos on the server… (up to half a minute)';
+  status.textContent = 'Posting…';
   try {
     const url = nameInput ? `/api/submissions?name=${encodeURIComponent(name)}` : '/api/submissions';
     const r = await fetch(url, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
     const res = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(res.detail || `server said ${r.status}`);
-    status.innerHTML = '';
-    status.append('Submitted! ', el('a', {href: new URL(res.url).pathname}, 'See your filter →'));
-    if (res.token) {                       // first submission: this browser is now signed in as res.name
-      $('#name-row')?.replaceWith(el('p', {className: 'muted small'}, 'Posting as ', el('strong', {}, res.name), '.'));
-      status.append(el('p', {className: 'small'}, 'To sign in on another device, keep this token: ',
-                       el('code', {}, res.token)));
-    }
+    // Posted: back to the feed, at the new post. The feed says so once (and shows a first poster's upload token,
+    // for filters/submit.py), from sessionStorage.
+    try { sessionStorage.setItem('fotd-posted', JSON.stringify({id: res.id, title: b.title, token: res.token || null})); }
+    catch { /* no storage: the feed just doesn't say so */ }
+    const u = new URL(res.url);
+    location.assign(u.pathname + u.hash);
   } catch (e) {
     status.textContent = `Couldn't submit: ${e.message}`;
-  } finally {
     submit.disabled = false;
   }
 };

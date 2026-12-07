@@ -1,22 +1,287 @@
 {% extends "base.html" %}
-{% from "macros.html" import grid %}
 {% block main %}
-{% if not days %}
-  <section class="prompt"><p class="day">{{ today }}</p><h1>No prompt today yet.</h1>
-  <p>Check the <a href="/archive">archive</a> in the meantime.</p></section>
-{% endif %}
-{% for d in days %}
-<section class="prompt {{ 'today' if d.is_today else 'yesterday' }}">
-  <p class="day">{{ 'Today' if d.is_today else 'Yesterday' }} · {{ d.day }}</p>
-  <h1>{{ d.text }}</h1>
-  <p class="sub">{{ d.count }} filter{{ '' if d.count == 1 else 's' }} ·
-    {% if d.is_today %}submissions open until midnight{% else %}voting closes {{ d.closes }}{% endif %} (Pacific)</p>
-  <p class="actions">
-    {% if d.count >= 2 %}<a class="button" href="/vote/{{ d.day }}">Vote</a>{% endif %}
-    <a class="button ghost" href="/day/{{ d.day }}">All filters</a>
-    {% if d.is_today %}<a class="button ghost" href="/make">Make one</a>{% endif %}
-  </p>
-  {% if d.ranked %}{{ grid(d.ranked) }}{% endif %}
+<div class="hp-cols">
+<section class="win hp-feed" aria-label="Filters">
+  <div class="win-bar"><span class="win-box" aria-hidden="true"></span><span class="win-title">The Feed</span><span class="win-box" aria-hidden="true"></span></div>
+  <div class="win-status hp-tools">
+    <div class="seg" role="group" aria-label="Sort filters">
+      <button type="button" class="on" data-sort="top" aria-pressed="true">Top</button>
+      <button type="button" data-sort="new" aria-pressed="false">New</button>
+    </div>
+    <div class="seg" role="group" aria-label="Show filters from">
+      <button type="button" class="on" data-show="all" aria-pressed="true">All</button>
+      <button type="button" data-show="today" aria-pressed="false">Today</button>
+      <button type="button" data-show="yesterday" aria-pressed="false">Yesterday</button>
+    </div>
+    <span class="spacer"></span>
+    <button type="button" class="rbtn hp-cam-toggle" id="cam-toggle" aria-pressed="false">Webcam: Off</button>
+    <span id="hp-count">{{ posts|length }} filter{{ '' if posts|length == 1 else 's' }}</span>
+  </div>
+
+  <div class="hp-flash" id="hp-flash" role="status" hidden></div>
+  <div class="hp-posts" id="hp-posts">
+  {% for p in posts %}
+    <article class="hp-post" id="f-{{ p.id }}" data-day="{{ 'today' if p.is_today else 'yesterday' }}" data-order="{{ loop.index }}"
+             data-created="{{ p.created }}">
+      <div class="hp-score">
+        {% if p.rank %}<span class="hp-rank">#{{ p.rank }}</span>
+        <span class="hp-rating" title="Rating">{{ p.rating }}</span>
+        <span class="muted" title="Wins–losses">{{ p.wins }}–{{ p.games - p.wins }}</span>
+        {% else %}<span class="muted" title="Still being placed by votes">placing</span>{% endif %}
+      </div>
+      <div class="hp-body">
+        <div class="hp-head">
+          <span class="hp-tag {{ 'today' if p.is_today else 'yesterday' }}">{{ 'Today' if p.is_today else 'Yesterday' }}</span>
+          {% for part in p.parts %}<span class="hp-tag">{{ part }}</span>{% endfor %}
+          <span class="muted small">{{ p.maker }} · “{{ p.prompt }}”</span>
+        </div>
+        <h2>{{ p.title }}</h2>
+        <div class="hp-shot">
+          <div class="hp-pic" data-filter="{{ p.id }}">
+            <canvas class="hp-canvas" role="img" aria-label="{{ p.title }} on your webcam or photo"></canvas>
+            <div class="hp-off">
+              <p>See <strong>{{ p.title }}</strong> on your face</p>
+              <button type="button" class="rbtn primary hp-cam">Turn on webcam</button>
+              <p class="small hp-off-note">or <strong>Try it</strong> on a photo. Pictures stay on your device.</p>
+            </div>
+            <span class="hp-before-tag" hidden>Before</span>
+            <div class="hp-corner">
+              <button type="button" class="rbtn hp-flip" aria-pressed="false">See before</button>
+              <label class="rbtn hp-try" title="Pick a photo and see it with this filter">Try it<input type="file" accept="image/*" hidden></label>
+              <button type="button" class="rbtn hp-back" hidden>Back to webcam</button>
+            </div>
+          </div>
+          <div class="win-status"><span class="hp-src">Your webcam</span><span class="spacer"></span>
+            {% if p.rank %}<span>Rank {{ p.rank }}</span>{% endif %}<span>{{ p.games }} vote{{ '' if p.games == 1 else 's' }}</span></div>
+        </div>
+        <div class="hp-actions">
+          {% if p.votable %}<a class="rbtn" href="/vote/{{ p.day }}">Vote</a>{% endif %}
+          <button type="button" class="rbtn hp-share" data-url="/#f-{{ p.id }}">Share</button>
+          <a class="rbtn primary hp-get" href="/make?try={{ p.id }}">Open in editor</a>
+        </div>
+      </div>
+    </article>
+  {% endfor %}
+    <p class="hp-empty" id="hp-empty" {% if posts %}hidden{% endif %}>
+      No filters here yet. <a href="/make">Make the first one</a>.</p>
+  </div>
 </section>
-{% endfor %}
+
+<aside id="fotd" class="hp-side">
+  <div class="hp-cta">
+    <a href="/make" class="rbtn primary">Make a filter</a>
+    <button type="button" class="rbtn pink" id="req-open" aria-haspopup="dialog">Submit a request</button>
+  </div>
+  <section class="win" aria-label="Filter of the Day">
+    <div class="win-bar"><span class="win-box" aria-hidden="true"></span><span class="win-title">Filter of the Day</span><span class="win-box" aria-hidden="true"></span></div>
+    <div class="hp-fotd-pic">
+      {% if fotd and fotd.lead %}<a href="#f-{{ fotd.lead.id }}" class="hp-placeholder"><canvas class="hp-canvas" data-filter="{{ fotd.lead.id }}" role="img"
+        aria-label="Today’s {{ 'top' if fotd.top else 'newest' }} filter, {{ fotd.lead.title }}, on your webcam"></canvas></a>
+      {% else %}<div class="hp-placeholder"></div>{% endif %}
+    </div>
+    <div class="win-status"><span class="hp-ellipsis">{% if fotd and fotd.top %}#1 {{ fotd.top.title }}{% elif fotd and fotd.lead %}New: {{ fotd.lead.title }}{% else %}No filters yet{% endif %}</span>
+      <span class="spacer"></span><span>Day {{ day_of_year }}</span></div>
+    <div class="win-body hp-fotd">
+      <p class="hp-fotd-title"><strong>{{ fotd.text if fotd else 'No prompt today' }}</strong>
+        {% if fotd %}<span class="hp-live" aria-hidden="true"></span><span class="muted small">LIVE</span>{% endif %}</p>
+      <p>{% if fotd %}Make a filter for today’s prompt and post it before midnight (Pacific). Voting stays open through tomorrow.
+        {% else %}There’s no prompt today. Yesterday’s filters are still open for votes.{% endif %}</p>
+      {% if fotd %}<p class="hp-fotd-meta"><span>{{ fotd.count }} entr{{ 'y' if fotd.count == 1 else 'ies' }}</span>
+        <span>Ends in <span id="hp-ends" data-secs="{{ ends_in }}">{{ '%d:%02d:%02d' % (ends_in // 3600, ends_in % 3600 // 60, ends_in % 60) }}</span></span></p>
+      <div class="hp-fotd-btns">
+        <button type="button" class="rbtn" id="show-today">Today’s filters</button>
+        {% if fotd.count >= 2 %}<a href="/vote/{{ fotd.day }}" class="rbtn">Vote on today</a>
+        {% else %}<a href="/make" class="rbtn">Post a take</a>{% endif %}
+      </div>{% endif %}
+      {% if past %}
+      <p class="sec">Past days · winners</p>
+      <div class="hp-past">
+        {% for d in past %}
+        <figure title="{{ d.text }}{% if d.top %}: #1 {{ d.top.title }} by {{ d.top.maker }}{% endif %}">
+          <span class="hp-past-pic">{% if d.top %}<canvas class="hp-canvas" data-filter="{{ d.top.id }}"></canvas>{% endif %}</span>
+          <figcaption>{{ d.text }}</figcaption></figure>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</aside>
+</div>
+
+<dialog class="win hp-dialog" id="req-dialog" aria-labelledby="req-title">
+  <div class="win-bar"><span class="win-box" aria-hidden="true"></span><span class="win-title" id="req-title">Request a filter</span>
+    <button type="button" class="hp-x" id="req-close" aria-label="Close">×</button></div>
+  <form class="win-body" id="req-form">
+    <p class="muted">Describe a look you want and someone might make it. Good requests can become a day’s prompt.</p>
+    <label class="field-label" for="req-text">What should the filter look like?</label>
+    <textarea id="req-text" name="text" rows="4" maxlength="280" required minlength="3"
+      placeholder="e.g. A 2003 point-and-shoot with the flash on: blown-out faces, crunchy blacks"></textarea>
+    <span class="small muted hp-chars"><span id="req-count">0</span>/280</span>
+    <label class="field-label" for="req-name">Your name <span class="muted">(optional)</span></label>
+    <input id="req-name" name="name" maxlength="30" autocomplete="nickname" placeholder="Shown with your request">
+    <p class="small hp-req-status" id="req-status" role="status"></p>
+    <div class="hp-req-btns">
+      <button type="button" class="rbtn" id="req-cancel">Cancel</button>
+      <button type="submit" class="rbtn primary" id="req-send">Send request</button>
+    </div>
+  </form>
+  <div class="win-body" id="req-done" hidden>
+    <p class="hp-fotd-title"><strong>Thanks, request sent.</strong></p>
+    <p>Keep an eye on the feed: it might show up as a prompt.</p>
+    <div class="hp-req-btns"><button type="button" class="rbtn" id="req-another">Send another</button>
+      <button type="button" class="rbtn primary" id="req-ok">Done</button></div>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const list = document.getElementById('hp-posts'), empty = document.getElementById('hp-empty');
+  const posts = [...list.querySelectorAll('.hp-post')], count = document.getElementById('hp-count');
+  let sort = 'top', show = 'all';
+  function render() {
+    const by = sort === 'new' ? (a, b) => b.dataset.created.localeCompare(a.dataset.created)
+                              : (a, b) => a.dataset.order - b.dataset.order;
+    let n = 0;
+    for (const p of posts.sort(by)) {
+      p.hidden = show !== 'all' && p.dataset.day !== show;
+      n += !p.hidden;
+      list.insertBefore(p, empty);
+    }
+    if (posts.length) empty.hidden = n > 0;
+    count.textContent = n + (n === 1 ? ' filter' : ' filters');
+  }
+  function group(sel, attr, set) {
+    const btns = document.querySelectorAll(sel);
+    btns.forEach(b => b.addEventListener('click', () => {
+      btns.forEach(x => { x.setAttribute('aria-pressed', x === b); x.classList.toggle('on', x === b); });
+      set(b.dataset[attr]); render();
+    }));
+  }
+  group('[data-sort]', 'sort', v => sort = v);
+  group('[data-show]', 'show', v => show = v);
+
+  list.addEventListener('click', e => {
+    const share = e.target.closest('.hp-share');
+    if (share) {
+      const url = new URL(share.dataset.url, location.href).href;
+      (navigator.share ? navigator.share({ url }) : navigator.clipboard.writeText(url).then(() => {
+        share.textContent = 'Link copied'; setTimeout(() => share.textContent = 'Share', 1500);
+      })).catch(() => {});
+    }
+  });
+
+  let posted = null;                                   // just posted from the editor (make.js)
+  try { posted = JSON.parse(sessionStorage.getItem('fotd-posted') || 'null'); sessionStorage.removeItem('fotd-posted'); } catch {}
+  if (posted) {
+    const flash = document.getElementById('hp-flash');
+    flash.append('Posted ', Object.assign(document.createElement('strong'), {textContent: `“${posted.title}”`}), '. It’s in the feed now.');
+    if (posted.token) {
+      const p = document.createElement('p');
+      p.append('To post from the command line (filters/submit.py), keep this upload token: ',
+               Object.assign(document.createElement('code'), {textContent: posted.token}));
+      flash.append(p);
+    }
+    flash.hidden = false;
+  }
+
+  const ends = document.getElementById('hp-ends');
+  if (ends) {
+    const at = Date.now() + ends.dataset.secs * 1000, pad = n => String(n).padStart(2, '0');
+    setInterval(() => {
+      const s = Math.max(0, Math.round((at - Date.now()) / 1000));
+      ends.textContent = `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+    }, 1000);
+  }
+  const today = document.querySelector('[data-show="today"]'), showToday = document.getElementById('show-today');
+  if (showToday) showToday.addEventListener('click', () => { today.click(); list.closest('section').scrollIntoView({behavior: 'smooth'}); });
+
+  const dlg = document.getElementById('req-dialog'), form = document.getElementById('req-form'), done = document.getElementById('req-done');
+  const text = document.getElementById('req-text'), nameIn = document.getElementById('req-name');
+  const reqStatus = document.getElementById('req-status'), send = document.getElementById('req-send');
+  const reset = () => { form.hidden = false; done.hidden = true; reqStatus.textContent = ''; };
+  document.getElementById('req-open').addEventListener('click', () => { reset(); dlg.showModal(); text.focus(); });
+  for (const id of ['req-close', 'req-cancel', 'req-ok']) document.getElementById(id).addEventListener('click', () => dlg.close());
+  document.getElementById('req-another').addEventListener('click', () => { reset(); text.focus(); });
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });     // click on the backdrop
+  text.addEventListener('input', () => document.getElementById('req-count').textContent = text.value.length);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    send.disabled = true; reqStatus.textContent = 'Sending…';
+    try {
+      const r = await fetch('/api/requests', {method: 'POST', headers: {'content-type': 'application/json'},
+                                              body: JSON.stringify({text: text.value, name: nameIn.value})});
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.detail || 'Something went wrong.');
+      text.value = ''; document.getElementById('req-count').textContent = '0';
+      form.hidden = true; done.hidden = false;
+    } catch (err) {
+      reqStatus.textContent = err.message[0].toUpperCase() + err.message.slice(1) + '.';
+    } finally { send.disabled = false; }
+  });
+})();
+</script>
+<script type="module">
+// Every picture on this page is a filter drawn live on your webcam, or on a photo you pick ("Try it"): live.js.
+import {Live, readPhoto, cameraAllowed} from '/static/editor/live.js';
+const live = new Live();
+const toggle = document.getElementById('cam-toggle');
+const setNote = text => document.querySelectorAll('.hp-off-note').forEach(n => n.innerHTML = text);
+if (!live.renderer) {
+  setNote('This browser can’t draw filters (it has no WebGL2).');
+  document.querySelectorAll('.hp-cam, .hp-try, .hp-flip').forEach(b => b.hidden = true);
+  toggle.hidden = true;
+}
+live.onCamera = (on, err) => {
+  document.body.classList.toggle('cam-on', on);
+  toggle.textContent = on ? 'Webcam: On' : 'Webcam: Off';
+  toggle.setAttribute('aria-pressed', on);
+  toggle.classList.toggle('on', on);
+  if (err) setNote(err.name === 'NotAllowedError' ? 'The webcam is blocked for this site: <strong>Try it</strong> on a photo instead.'
+                                                   : 'No webcam found: <strong>Try it</strong> on a photo instead.');
+};
+const start = () => live.startCamera().catch(() => {});
+toggle.addEventListener('click', () => live.camera ? live.stopCamera() : start());
+document.querySelectorAll('.hp-cam').forEach(b => b.addEventListener('click', start));
+
+for (const c of document.querySelectorAll('canvas.hp-canvas[data-filter]')) live.add(c, c.dataset.filter);   // sidebar
+for (const pic of document.querySelectorAll('.hp-pic')) {
+  const view = live.add(pic.querySelector('canvas'), pic.dataset.filter);
+  const flip = pic.querySelector('.hp-flip'), back = pic.querySelector('.hp-back');
+  view.onFail = () => {
+    pic.classList.add('failed');
+    pic.querySelector('.hp-off').replaceChildren(Object.assign(document.createElement('p'), {textContent: 'This filter couldn’t be loaded.'}));
+    pic.querySelector('.hp-corner').hidden = true;
+  };
+  const src = pic.closest('.hp-shot').querySelector('.hp-src');
+  flip.addEventListener('click', () => {
+    const on = !view.before;
+    view.setBefore(on);
+    flip.setAttribute('aria-pressed', on); flip.classList.toggle('on', on);
+    flip.textContent = on ? 'See after' : 'See before';
+    pic.querySelector('.hp-before-tag').hidden = !on;
+  });
+  pic.querySelector('.hp-try input').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    src.textContent = 'Reading your photo…';
+    try {
+      const photo = await readPhoto(file);
+      view.usePhoto(photo);
+      pic.classList.add('photo');
+      back.hidden = false;
+      src.textContent = photo.face ? 'Your photo' : 'Your photo (no face found: face effects are off)';
+    } catch { src.textContent = 'Couldn’t read that photo'; }
+  });
+  back.addEventListener('click', () => {
+    view.useWebcam();
+    pic.classList.remove('photo');
+    back.hidden = true;
+    src.textContent = 'Your webcam';
+  });
+}
+if (await cameraAllowed()) start();                  // already allowed: no prompt, so start right away
+</script>
 {% endblock %}

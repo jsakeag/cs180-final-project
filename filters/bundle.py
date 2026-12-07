@@ -516,12 +516,14 @@ def uses_face(bundle):
 
 
 def main():
-    """python bundle.py render bundle.json outdir/     previews only
-       python bundle.py prepare upload.json outdir/   what the server runs: validate, then write
-                                                      outdir/bundle.json (clean), meta.json and the previews.
+    """python bundle.py check upload.json outdir/     what the server runs: validate, then write outdir/bundle.json
+                                                     (clean) and meta.json. Nothing is rendered: the site draws
+                                                     filters in the browser, on the viewer's webcam or photo.
+       python bundle.py render bundle.json outdir/    previews on the test photos (local tools)
+       python bundle.py prepare upload.json outdir/   check + render + the look as a .cube LUT
     Exit status 2 and a one-line reason on stderr if the bundle is invalid."""
-    if len(sys.argv) != 4 or sys.argv[1] not in ('render', 'prepare'):
-        raise SystemExit('usage: python bundle.py render|prepare bundle.json outdir/')
+    if len(sys.argv) != 4 or sys.argv[1] not in ('check', 'render', 'prepare'):
+        raise SystemExit('usage: python bundle.py check|render|prepare bundle.json outdir/')
     cmd, src, outdir = sys.argv[1:]
     try:
         b = loads(Path(src).read_bytes())
@@ -529,6 +531,12 @@ def main():
         print(str(e), file=sys.stderr)
         raise SystemExit(2)
     out = Path(outdir)
+    if cmd == 'check':
+        out.mkdir(parents=True, exist_ok=True)
+        (out / 'bundle.json').write_text(json.dumps(b))
+        (out / 'meta.json').write_text(json.dumps({'title': b['title'], 'uses_face': uses_face(b),
+                                                   'parts': [k for k in ('look', 'lens', 'stack') if b[k]]}))
+        return
     render_previews(b, out)
     if b['look']:                                    # the look as a LUT, for the filter's page
         (out / 'look.cube').write_text(look_cube(b))

@@ -9,11 +9,6 @@ filters.142-93-20-186.sslip.io {
 		header Cache-Control "public, max-age=3600"
 		file_server
 	}
-	handle_path /photos/* {
-		root * /opt/cs180-filters/filters/testphotos
-		header Cache-Control "public, max-age=86400"
-		file_server
-	}
 	handle {
 		reverse_proxy 127.0.0.1:8100
 	}

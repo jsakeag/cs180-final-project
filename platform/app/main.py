@@ -7,23 +7,21 @@ Pages are server-rendered (Jinja); the vote page uses a little JS against
 token. See PLAN.md.
 """
 import base64
+import datetime as dt
 import hashlib
 import hmac
 import json
 import os
-import random
 import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
-import time
-from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -43,7 +41,6 @@ app.mount('/static', StaticFiles(directory=C.HERE / 'static'), name='static')
 # In production Caddy serves these two directly; these mounts are for development.
 C.SUBS.mkdir(parents=True, exist_ok=True)
 app.mount('/media', StaticFiles(directory=C.SUBS), name='media')
-app.mount('/photos', StaticFiles(directory=C.PHOTOS), name='photos')
 
 
 @app.get('/studio', include_in_schema=False)
@@ -53,11 +50,27 @@ def studio_moved(rest: str = ''):
     return RedirectResponse('/make', status_code=301)
 
 
-if os.environ.get('FILTERS_DEV') == '1':      # test pages (tests/parity.py); never in production
-    app.mount('/test', StaticFiles(directory=C.HERE.parent / 'tests' / 'web'), name='test')
+@app.get('/archive', include_in_schema=False)
+@app.get('/credits', include_in_schema=False)
+@app.get('/join', include_in_schema=False)
+@app.get('/login', include_in_schema=False)
+@app.get('/day/{rest:path}', include_in_schema=False)
+def page_removed(rest: str = ''):
+    """The site is the feed, the editor and voting now: links to the old pages go to the feed."""
+    return RedirectResponse('/', status_code=301)
 
-render_lock = threading.Lock()          # one render at a time (1 CPU, little RAM)
-join_attempts = defaultdict(deque)      # ip -> recent /join attempts
+
+@app.get('/f/{sid}', include_in_schema=False)
+def filter_moved(sid: int):
+    """A filter's own page is gone: land on its post in the feed."""
+    return RedirectResponse(f'/#f-{sid}', status_code=301)
+
+
+if os.environ.get('FILTERS_DEV') == '1':      # test pages and their photos (tests/parity.py); never in production
+    app.mount('/test', StaticFiles(directory=C.HERE.parent / 'tests' / 'web'), name='test')
+    app.mount('/photos', StaticFiles(directory=C.CODE / 'testphotos'), name='photos')
+
+check_lock = threading.Lock()           # one upload check at a time (1 CPU, little RAM)
 
 
 # --------------------------------------------------------------------------
@@ -97,12 +110,12 @@ def voter_id(request):
 
 @app.middleware('http')
 async def voter_cookie(request: Request, call_next):
-    """Every page gets a signed voter cookie, so a browser is known from its first visit (including /join,
-    which links a maker to the browser they vote from). The JSON API only accepts an existing cookie."""
+    """Every page gets a signed voter cookie, so a browser is known from its first visit (a maker's first post
+    links them to the browser they vote from). The JSON API only accepts an existing cookie."""
     v = voter_id(request)
     request.state.voter = v or secrets.token_hex(12)
     response = await call_next(request)
-    if v is None and not request.url.path.startswith(('/api/', '/static/', '/media/', '/photos/')):
+    if v is None and not request.url.path.startswith(('/api/', '/static/', '/media/')):
         response.set_cookie('voter', f'{request.state.voter}.{_sign(request.state.voter)}', max_age=365 * 86400,
                             httponly=True, samesite='lax', secure=C.SECURE)
     if request.url.path.startswith('/static/'):
@@ -132,13 +145,12 @@ def prompt_text(con, day):
     return r['text'] if r else None
 
 
-def card(con, s, photo=None):
-    """What the pages and the vote API show for a submission."""
+def card(con, s):
+    """What the pages and the vote API show for a submission. Pictures are drawn in the browser (live.js), on the
+    viewer's webcam or a photo of theirs, from the filter's bundle."""
     maker = con.execute('SELECT name FROM makers WHERE id = ?', (s['maker'],)).fetchone()
-    photo = photo or (C.PORTRAITS[0] if s['uses_face'] else C.PHOTO_NAMES[0] if 'parrots' not in C.PHOTO_NAMES else 'parrots')
     return dict(id=s['id'], title=s['title'], maker=maker['name'] if maker else '?', rating=round(s['rating']),
-                games=s['games'], wins=s['wins'], placed=s['placed'], parts=s['parts'].split(','),
-                img=f'/media/{s["id"]}/{photo}.jpg', thumb=f'/media/{s["id"]}/{photo}_thumb.jpg')
+                games=s['games'], wins=s['wins'], placed=s['placed'], parts=s['parts'].split(','))
 
 
 def leaderboard(con, day):
@@ -149,7 +161,13 @@ def leaderboard(con, day):
 
 
 def page(request, template, **ctx):
-    return templates.TemplateResponse(request, template, dict(ctx, today=C.today().isoformat()))
+    """Render a page. Every page gets the menu bar's facts: today's prompt, the time left, whether there's a vote."""
+    today = C.today().isoformat()
+    with db() as con:
+        prompt = prompt_text(con, today)
+        n = con.execute("SELECT COUNT(*) FROM submissions WHERE day = ? AND status = 'ready'", (today,)).fetchone()[0]
+    bar = dict(prompt=prompt, time_left=C.submit_left_label(), vote_day=today if n >= 2 else None)
+    return templates.TemplateResponse(request, template, dict(ctx, today=today, bar=bar))
 
 
 # --------------------------------------------------------------------------
@@ -157,80 +175,43 @@ def page(request, template, **ctx):
 # --------------------------------------------------------------------------
 @app.get('/', response_class=HTMLResponse)
 def home(request: Request):
+    """The landing feed: every filter for today's and yesterday's prompts, today's prompt beside it, past days below."""
     today, yesterday = C.open_days()
     with db() as con:
-        days = []
+        days, posts = [], []
         for d in (today, yesterday):
             text = prompt_text(con, d)
-            if text:
-                ranked, placing = leaderboard(con, d)
-                days.append(dict(day=d, text=text, ranked=ranked[:5], count=len(ranked) + len(placing),
-                                 closes=C.closes_label(d), is_today=d == today))
-    return page(request, 'home.html', days=days)
+            if not text:
+                continue
+            ranked, placing = leaderboard(con, d)
+            created = {r['id']: r['created'] for r in con.execute(
+                "SELECT id, created FROM submissions WHERE day = ? AND status = 'ready'", (d,))}
+            for i, c in enumerate(ranked + placing):
+                posts.append(dict(c, day=d, is_today=d == today, prompt=text, created=created.get(c['id'], ''),
+                                  votable=len(ranked) + len(placing) >= 2, rank=i + 1 if c['placed'] else None))
+            days.append(dict(day=d, text=text, top=ranked[0] if ranked else None, count=len(ranked) + len(placing),
+                             lead=(ranked or placing or [None])[0],              # the #1, or the newest before any votes
+                             closes=C.closes_label(d), is_today=d == today))
+        past = []
+        for r in con.execute('SELECT day, text FROM prompts WHERE day < ? ORDER BY day DESC LIMIT 3', (today,)):
+            ranked, _ = leaderboard(con, r['day'])
+            past.append(dict(day=r['day'], text=r['text'], top=ranked[0] if ranked else None))
+    now = C.now()
+    midnight = dt.datetime.combine(now.date() + dt.timedelta(days=1), dt.time(), tzinfo=C.TZ)
+    return page(request, 'home.html', days=days, posts=posts, past=past,
+                fotd=days[0] if days and days[0]['is_today'] else None,
+                ends_in=int((midnight - now).total_seconds()), day_of_year=now.timetuple().tm_yday)
 
 
 @app.get('/vote/{day}', response_class=HTMLResponse)
 def vote_page(request: Request, day: str):
     if day not in C.open_days():
-        return RedirectResponse(f'/day/{day}', status_code=303)
+        return RedirectResponse('/', status_code=303)
     with db() as con:
         text = prompt_text(con, day)
     if text is None:
         raise HTTPException(404, 'no prompt that day')
     return page(request, 'vote.html', day=day, text=text, closes=C.closes_label(day))
-
-
-@app.get('/day/{day}', response_class=HTMLResponse)
-def day_page(request: Request, day: str):
-    with db() as con:
-        text = prompt_text(con, day)
-        if text is None:
-            raise HTTPException(404, 'no prompt that day')
-        ranked, placing = leaderboard(con, day)
-    return page(request, 'day.html', day=day, text=text, ranked=ranked, placing=placing,
-                open=day in C.open_days(), closes=C.closes_label(day))
-
-
-@app.get('/f/{sid}', response_class=HTMLResponse)
-def filter_page(request: Request, sid: int):
-    with db() as con:
-        r = con.execute("SELECT * FROM submissions WHERE id = ? AND status = 'ready'", (sid,)).fetchone()
-        if r is None:
-            raise HTTPException(404, 'no such filter')
-        s = sub_dict(r)
-        c = card(con, s)
-        text = prompt_text(con, s['day'])
-        rank = [x['id'] for x in R.ranking(ready_subs(con, s['day']))]
-    photos = [dict(name=p, img=f'/media/{sid}/{p}.jpg', thumb=f'/media/{sid}/{p}_thumb.jpg', original=f'/photos/{p}.jpg')
-              for p in C.PHOTO_NAMES if (C.SUBS / str(sid) / f'{p}_thumb.jpg').exists()]
-    if s['uses_face']:                                  # face filters first: that's where they show
-        photos.sort(key=lambda p: p['name'] not in C.PORTRAITS)
-    return page(request, 'filter.html', s=c, day=s['day'], text=text, photos=photos,
-                rank=rank.index(sid) + 1 if sid in rank else None, of=len(rank),
-                lut=(C.SUBS / str(sid) / 'look.cube').exists())
-
-
-@app.get('/credits', response_class=HTMLResponse)
-def credits(request: Request):
-    return page(request, 'credits.html', photos=C.PHOTO_LIST)
-
-
-@app.get('/archive', response_class=HTMLResponse)
-def archive(request: Request):
-    with db() as con:
-        rows = con.execute('SELECT day, text FROM prompts WHERE day <= ? ORDER BY day DESC',
-                           (C.today().isoformat(),)).fetchall()
-        days = []
-        for r in rows:
-            ranked, placing = leaderboard(con, r['day'])
-            days.append(dict(day=r['day'], text=r['text'], winner=ranked[0] if ranked else None,
-                             count=len(ranked) + len(placing), open=r['day'] in C.open_days()))
-    return page(request, 'archive.html', days=days)
-
-
-@app.get('/join', response_class=HTMLResponse)
-def join_form(request: Request):
-    return page(request, 'join.html', token=None, error=None)
 
 
 def clean_name(name):
@@ -257,59 +238,13 @@ def create_maker(con, name, request):
     return cur.lastrowid, token
 
 
-@app.post('/join', response_class=HTMLResponse)
-def join(request: Request, name: str = Form(...)):
-    """Pick a name and get an upload token (for submit.py or another device). The editor doesn't need this:
-    submitting there with a name does the same."""
-    if _throttled(request):
-        return page(request, 'join.html', token=None, error='Too many tries; wait an hour.')
-    name = clean_name(name)
-    try:
-        with db() as con, C.transaction(con):
-            check_new_name(con, name, client_ip(request))
-            maker_id, token = create_maker(con, name, request)
-    except HTTPException as e:
-        return page(request, 'join.html', token=None, error=e.detail[0].upper() + e.detail[1:] + '.')
-    resp = page(request, 'join.html', token=token, name=name, error=None,
-                server=str(request.base_url).rstrip('/'))
-    sign_in(resp, maker_id)
-    return resp
-
-
-def _throttled(request):
-    q = join_attempts[client_ip(request)]
-    while q and q[0] < time.time() - 3600:
-        q.popleft()
-    q.append(time.time())
-    return len(q) > 10
-
-
-@app.get('/login', response_class=HTMLResponse)
-def login_form(request: Request):
-    return page(request, 'login.html', error=None)
-
-
-@app.post('/login', response_class=HTMLResponse)
-def login(request: Request, token: str = Form(...)):
-    if _throttled(request):
-        return page(request, 'login.html', error='Too many tries; wait an hour.')
-    with db() as con:
-        r = con.execute('SELECT id FROM makers WHERE token_hash = ?', (token_hash(token.strip()),)).fetchone()
-    if r is None:
-        return page(request, 'login.html', error="That token doesn't match anyone.")
-    resp = RedirectResponse('/make', status_code=303)
-    sign_in(resp, r['id'])
-    return resp
-
-
 @app.get('/make', response_class=HTMLResponse)
 def make(request: Request):
     with db() as con:
         prompt = prompt_text(con, C.today().isoformat())
         mid = maker_cookie(request)
         me = con.execute('SELECT name FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
-    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, photo_count=len(C.PHOTO_NAMES),
-                time_left=C.submit_left_label())
+    return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, time_left=C.submit_left_label())
 
 
 @app.get('/api/looks')
@@ -382,12 +317,11 @@ def matchup(request: Request, day: str):
             body = dict(done=True, count=len(subs))
         else:
             a, b = pair
-            both = [p for p in (C.PORTRAITS if a['uses_face'] or b['uses_face'] else C.PHOTO_NAMES)
-                    if (C.SUBS / str(a['id']) / f'{p}.jpg').exists() and (C.SUBS / str(b['id']) / f'{p}.jpg').exists()]
-            photo = random.choice(both or C.PHOTO_NAMES[:1])
-            body = dict(done=False, photo=photo, original=f'/photos/{photo}.jpg',
-                        a=card(con, a, photo), b=card(con, b, photo))
+            body = dict(done=False, a=card(con, a), b=card(con, b))    # the page draws both on the voter's picture
     return body
+
+
+VOTE_PICTURES = ('webcam', 'photo')       # what the voter saw both filters on (stored with the vote)
 
 
 @app.post('/api/vote')
@@ -397,13 +331,13 @@ async def vote(request: Request):
         raise HTTPException(403, 'no voter cookie: reload the page')
     try:
         v = await request.json()
-        day, a, b, winner, photo = v['day'], int(v['a']), int(v['b']), v.get('winner'), v['photo']
+        day, a, b, winner, photo = v['day'], int(v['a']), int(v['b']), v.get('winner'), v.get('photo', 'webcam')
         winner = None if winner is None else int(winner)
     except (ValueError, KeyError, TypeError):
         raise HTTPException(400, 'bad vote')
     if day not in C.open_days():
         raise HTTPException(409, 'voting on that day is closed')
-    if a == b or winner not in (a, b, None) or photo not in C.PHOTO_NAMES:
+    if a == b or winner not in (a, b, None) or photo not in VOTE_PICTURES:
         raise HTTPException(400, 'bad vote')
     ip = client_ip(request)
     with db() as con, C.transaction(con):
@@ -459,7 +393,7 @@ def api_prompt(request: Request):
     return {'day': day, 'text': text, 'maker': me['name'] if me else None}
 
 
-def _limit_rendering():
+def _limit_memory():
     try:
         import resource
         gb = 1 << 30
@@ -469,25 +403,26 @@ def _limit_rendering():
 
 
 def prepare(raw):
-    """Validate + render an upload in a subprocess -> (temp dir with the results, meta). Raises HTTPException."""
+    """Check an upload in a subprocess (bundle.py check: validate, clean) -> (temp dir with bundle.json, meta).
+    Nothing is rendered on the server: pages draw filters in the browser. Raises HTTPException."""
     tmp = Path(tempfile.mkdtemp(dir=C.DATA, prefix='upload-'))
     (tmp / 'upload.json').write_bytes(raw)
     env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
     try:
-        with render_lock:
-            p = subprocess.run([sys.executable, str(C.CODE / 'bundle.py'), 'prepare', str(tmp / 'upload.json'),
+        with check_lock:
+            p = subprocess.run([sys.executable, str(C.CODE / 'bundle.py'), 'check', str(tmp / 'upload.json'),
                                 str(tmp / 'out')], cwd=C.CODE, env=env, capture_output=True, text=True,
-                               timeout=180, preexec_fn=_limit_rendering if os.name == 'posix' else None)
+                               timeout=60, preexec_fn=_limit_memory if os.name == 'posix' else None)
     except subprocess.TimeoutExpired:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise HTTPException(422, 'rendering took too long')
+        raise HTTPException(422, 'checking the filter took too long')
     if p.returncode == 2:
         shutil.rmtree(tmp, ignore_errors=True)
         raise HTTPException(422, p.stderr.strip().splitlines()[-1] if p.stderr.strip() else 'invalid bundle')
     if p.returncode != 0:
         shutil.rmtree(tmp, ignore_errors=True)
         print(p.stderr, file=sys.stderr)
-        raise HTTPException(500, 'rendering failed (the server log has details)')
+        raise HTTPException(500, 'checking the filter failed (the server log has details)')
     return tmp, json.loads((tmp / 'out' / 'meta.json').read_text())
 
 
@@ -540,12 +475,35 @@ async def upload(request: Request):
             shutil.move(str(tmp / 'out'), C.SUBS / str(sid))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    body = {'id': sid, 'day': day, 'url': f'{str(request.base_url).rstrip("/")}/f/{sid}'}
+    body = {'id': sid, 'day': day, 'url': f'{str(request.base_url).rstrip("/")}/#f-{sid}'}
     if token is None:
         return body
     resp = JSONResponse(dict(body, name=new_name, token=token))   # signed in from now on, in this browser
     sign_in(resp, maker_id)
     return resp
+
+
+@app.post('/api/requests')
+async def filter_request(request: Request):
+    """Ask for a filter ("2003 point-and-shoot with the flash on"). Stored for the prompt queue: admin `requests`."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(422, 'send JSON: {"text": ..., "name": ...}')
+    if not isinstance(body, dict):
+        raise HTTPException(422, 'send JSON: {"text": ..., "name": ...}')
+    text = ' '.join(str(body.get('text') or '').split())
+    name = clean_name(str(body.get('name') or ''))
+    if not 3 <= len(text) <= C.REQUEST_MAX:
+        raise HTTPException(422, f'describe the filter in 3 to {C.REQUEST_MAX} characters')
+    ip = client_ip(request)
+    with db() as con, C.transaction(con):
+        n = con.execute('SELECT COUNT(*) FROM requests WHERE ip = ? AND created > ?', (ip, C.stamp_ago(3600))).fetchone()[0]
+        if n >= C.REQUESTS_PER_HOUR_IP:
+            raise HTTPException(429, 'that is a lot of requests: try again in an hour')
+        cur = con.execute('INSERT INTO requests (text, name, voter, ip, created) VALUES (?, ?, ?, ?, ?)',
+                          (text, name, voter_id(request), ip, C.stamp()))
+    return {'ok': True, 'id': cur.lastrowid}
 
 
 @app.get('/api/filters/{sid}/bundle')

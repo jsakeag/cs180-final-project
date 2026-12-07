@@ -17,21 +17,7 @@ if not SECRET:
     SECRET = secrets.token_hex(32)
     print('FILTERS_SECRET not set: using a random one (voter cookies reset on restart)', file=sys.stderr)
 TZ = ZoneInfo('America/Los_Angeles')
-SUBS = DATA / 'subs'                    # subs/<id>/: bundle.json, meta.json, <photo>.jpg, <photo>_thumb.jpg
-PHOTOS = CODE / 'testphotos'
-
-
-def _photos():
-    """Test photos from filters/testphotos/photos.json (FILTERS_PHOTOS=a,b,... narrows them, as bundle.py)."""
-    import json
-    photos = json.loads((PHOTOS / 'photos.json').read_text())
-    only = [n for n in os.environ.get('FILTERS_PHOTOS', '').split(',') if n]
-    return [p for p in photos if not only or p['name'] in only]
-
-
-PHOTO_LIST = _photos()
-PHOTO_NAMES = [p['name'] for p in PHOTO_LIST]
-PORTRAITS = [p['name'] for p in PHOTO_LIST if p['face']]
+SUBS = DATA / 'subs'                    # subs/<id>/: bundle.json, meta.json (filters are drawn in the browser)
 
 MAX_UPLOAD = 2_000_000
 PER_MAKER_PER_DAY = 0           # filters per name per day; 0 = unlimited
@@ -39,6 +25,8 @@ PER_IP_PER_DAY = 0              # filters from one address per day; 0 = unlimite
 NEW_NAMES_PER_IP_PER_DAY = 5
 VOTES_PER_HOUR = 300
 VOTES_PER_HOUR_IP = 600
+REQUESTS_PER_HOUR_IP = 10       # filter requests from one address per hour
+REQUEST_MAX = 280               # characters in a filter request
 
 
 def now():
