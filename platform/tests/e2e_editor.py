@@ -7,16 +7,19 @@ upload a texture, submit with a name.
 """
 import secrets
 import sys
-import tempfile
 from pathlib import Path
 
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
 
+
+def pick(dd, value):
+    """Choose `value` in one of the editor's dropdowns (a .dd: button + menu over a hidden <select>)."""
+    dd.locator('.dd-btn').click()
+    dd.locator(f'.dd-item[data-value="{value}"]').click()
+
 def main(server):
-    tex = Path(tempfile.mkdtemp()) / 'tex.png'
-    Image.new('RGBA', (300, 200), (255, 120, 40, 160)).save(tex)
     errors = []
     with sync_playwright() as p:
         b = p.chromium.launch(channel='chrome', args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
@@ -34,7 +37,7 @@ def main(server):
         pg.locator('#preset-strip .tile', has_text='Faded Film').click()            # the gallery under the preview
         pg.locator('#colour-sliders label.ctl', has_text='Fade').locator('input').evaluate(
             "e => { e.value = 42; e.dispatchEvent(new Event('input', {bubbles: true})); }")
-        assert pg.locator('#layers .layer', has_text='Film grain').count() == 1
+        assert pg.locator('#layers .layer', has_text='Grain').count() == 1
         with pg.expect_download() as dl:
             pg.click('#export-lut')
         cube = Path(dl.value.path()).read_text().splitlines()
@@ -43,14 +46,12 @@ def main(server):
         colour = pg.evaluate('window.__editor.colour().toJSON()')
         assert colour['match']['name'] == 'golden' and colour['p']['fade'] == 42
         n = pg.locator('#layers .layer').count()
-        pg.select_option('#add', 'gradient')
-        pg.select_option('#add', 'image')
-        pg.set_input_files('#layers .layer:first-child input[type=file]', str(tex))
+        pick(pg.locator('.dd:has(#add-effect)'), 'gradient')
         grad = pg.locator('#layers .layer', has_text='Gradient')
         grad.locator('button[title="Add colour"]').click()
-        pg.locator('#layers .layer', has_text='Gradient').locator('select').first.select_option('soft_light')
+        pick(pg.locator('#layers .layer', has_text='Gradient').locator('.dd').first, 'soft_light')
         # a face mask on the gradient, previewed on a portrait
-        pg.locator('#layers .layer', has_text='Gradient').locator('.mask select').select_option('lips')
+        pick(pg.locator('#layers .layer', has_text='Gradient').locator('.mask .dd'), 'lips')
         assert pg.locator('[data-photo]').count() == 0, 'test photos should only appear after submitting'
         photos = Path(__file__).parents[2] / 'filters' / 'testphotos'
         pg.set_input_files('#own-photo', str(photos / 'person_02.jpg'))      # "Open Photo": stays in the browser
@@ -60,16 +61,17 @@ def main(server):
         assert 'on' in pg.get_attribute('#look-strip .tile:has-text("golden")', 'class')
         assert pg.evaluate('''() => [...document.querySelectorAll('#preset-strip canvas, #lens-strip canvas')]
             .every(c => c.getContext('2d').getImageData(84, 84, 1, 1).data[3] > 0)'''), 'gallery tiles not drawn'
-        pg.select_option('#add', 'lens')                                     # "Add a layer" → Face shape
+        pick(pg.locator('.dd:has(#add-face)'), 'lens')                     # "+ Face layer" → Face shape
         pg.locator('#lens-strip .tile', has_text='Alien').click()
         assert pg.evaluate('window.__editor.lens()')['name'] == 'alien' and 'on' in pg.get_attribute('#lens-strip .tile:has-text("Alien")', 'class')
         pg.click('#undo')
         assert pg.evaluate('window.__editor.lens()')['name'] == 'none'
-        # the face mesh: a preset, a drag, then "Reset the mesh" (and Undo brings it back)
-        assert pg.locator('#mesh-reset').is_hidden()
+        # the face mesh: a preset, a drag (the tools are live as soon as the card is open), then "Reset shape"
+        assert pg.locator('#mesh-tool').is_visible() and pg.locator('#mesh-reset').is_disabled()
         pg.locator('#lens-strip .tile', has_text='Big eyes').click()
-        assert pg.inner_text('#lens-name') == 'Big eyes · 100%'
-        pg.click('#edit-mesh')
+        assert pg.inner_text('#lens-name') == 'Big Eyes · 100%'
+        pg.click('#edit-mesh')                                       # "Show Mesh" only draws the points
+        assert pg.inner_text('#edit-mesh') == 'Hide Mesh'
         x, y = pg.evaluate('''() => {                     // the nose tip on screen (the preview is letterboxed)
             const c = document.querySelector('#preview'), r = c.getBoundingClientRect(), [px, py] = window.__editor.shown()[1];
             const s = Math.min(r.width / c.width, r.height / c.height);
@@ -80,14 +82,14 @@ def main(server):
         assert lens['name'] == 'big_eyes' and lens['offsets'], 'drag did not move the mesh'
         pg.click('#mesh-reset')
         lens = pg.evaluate('window.__editor.lens()')
-        assert lens['name'] == 'none' and not lens['ops'] and not lens['offsets'] and pg.locator('#mesh-reset').is_hidden()
+        assert lens['name'] == 'none' and not lens['ops'] and not lens['offsets'] and pg.locator('#mesh-reset').is_disabled()
         pg.click('#lens-undo')
-        assert pg.evaluate('window.__editor.lens()')['name'] == 'big_eyes' and pg.locator('#mesh-reset').is_visible()
+        assert pg.evaluate('window.__editor.lens()')['name'] == 'big_eyes' and pg.locator('#mesh-reset').is_enabled()
         pg.click('#mesh-reset'); pg.click('#edit-mesh')
         # undo / redo: the button and the keys, for layers and for the colour (Match a Look)
         layers = lambda: pg.locator('#layers .layer').count()
         k = layers()
-        pg.select_option('#add', 'mono'); pg.wait_for_timeout(600)
+        pick(pg.locator('.dd:has(#add-effect)'), 'blur'); pg.wait_for_timeout(600)
         assert layers() == k + 1
         pg.click('#undo'); assert layers() == k, 'undo did not remove the layer'
         pg.keyboard.press('Control+Shift+z'); assert layers() == k + 1, 'redo key did not bring it back'

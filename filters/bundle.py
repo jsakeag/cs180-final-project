@@ -204,6 +204,10 @@ def check_lens(lens):
         elif kind == 'stretch':
             _keys(op, ['type', 'by'], w)
             out_ops.append(dict(type=kind, by=_array(op.get('by'), (2,), -.5, .5, w + '.by')))
+        elif kind == 'swirl':
+            _keys(op, ['type', 'at', 'radius', 'amount'], w)
+            out_ops.append(dict(type=kind, at=_at(op.get('at'), w + '.at'), radius=_num(op.get('radius'), .01, 2, w),
+                                amount=_num(op.get('amount'), -6.3, 6.3, w)))
         else:
             raise BundleError(f'{w}: unknown lens op {kind!r}')
     offsets = lens.get('offsets')

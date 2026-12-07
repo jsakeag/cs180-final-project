@@ -19,17 +19,19 @@ a photo of your own (neither leaves your device), and a new filter starts plain.
   reorder them; each card has show / hide and remove, and one card is open at a time.
   - **Image** (always there): the colour. **Start from a look**: **Match photo** (copy the colours and light of a
     photo you love), None, the colour presets (Faded Film, Golden Hour, Moody Teal, ...) and the CS180 looks, drawn on
-    your own picture. Then **Adjust** (strength, brightness, warmth, contrast, saturation), **Color grading**
-    (shadow and highlight tints), **Detail** (grain, sharpness, vignette; grain and vignette are effect layers) and
-    **More adjustments** (tint, vibrance, fade, clarity, exact tint colours and amounts).
-  - **Face · Shape** (added from **+ Add a layer**): a face lens (big eyes, slim, smile, alien, ...) with an
-    **Amount**, **Edit the mesh** to drag the face's points yourself (with undo) and **Reset the mesh**. It always
+    your own picture. Then **Adjust** (strength, brightness, warmth, contrast, saturation, sharpness), **Color
+    grading** (shadow and highlight tints) and **More adjustments** (tint, vibrance, fade, clarity, exact tint colours and amounts).
+  - **Face · Shape** (added from **+ Face layer**): a face lens (big eyes, slim, smile, alien, bubble nose, pinched
+    face, twisted, ...) with an **Amount**, and hand tools that work as soon as the card is open: **Push** drags the face's points;
+    **Bulge**, **Pinch** and **Swirl** stamp an effect where you click (all with undo). **Show Mesh** draws the points
+    and **Reset shape** puts the face back. It always
     applies first, under the colour and the effect layers.
-  - **Effect layers** (**+ Add a layer**): face paint, glow, blur, black & white, film grain, vignette, colour wash,
-    gradient and texture image, each with a blend mode and opacity, and optionally masked to part of the face (lips,
-    eyes, skin, background, ...). The same menu has ready-made layer stacks.
+  - **Face paint** (**+ Face layer**) and **effect layers** (**+ Effect layer**): glow, blur, grain, vignette and gradient. Each
+    has a blend mode and opacity, and can be masked to part of the face (lips, eyes, skin, background, ...).
+  - **Stack presets** loads a ready-made set of effect layers; **Reset all** removes every layer and resets the Image
+    layer (Undo brings it back).
 
-Submitting sends only the filter (its settings, plus any texture image or face paint). The server renders it on 30
+Submitting sends only the filter (its settings, plus any face paint). The server renders it on 30
 fixed test photos (15 of people, 15 without) for 1v1 voting. Each filter's page has **Try it** (open it in the
 editor), **Download filter** (the whole filter as .json) and, if it has a colour look, **Download LUT (.cube)**
 (fitted to all the test photos).
@@ -144,7 +146,7 @@ python3 -m pytest tests                             # blend modes checked agains
 ```
 
 Starter filters are in `filters/looks/`, starter lenses in `filters/lenses/` and starter effect stacks
-(`dreamy`, `film`, `noir`, `sunset`, face-masked `glam` and `portrait`, and face-painted `cat`) in `filters/stacks/`.
+(`dreamy`, `film`, `sunset`, face-masked `glam` and `portrait`, and face-painted `cat`) in `filters/stacks/`.
 
 ## Face paint
 

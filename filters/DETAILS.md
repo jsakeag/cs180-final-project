@@ -66,7 +66,7 @@ on first run). A lens moves mesh vertices and the frame is warped piecewise-affi
 Delaunay triangulation, as in face morphing) inside a fixed ring of anchor points, so the background stays put.
 Moves are stored in **face coordinates** (origin between the eyes, x along the eye line, y towards the chin, unit =
 eye distance), so a lens follows your head as you move, turn and tilt, and works mirrored or not. A lens `.json`
-holds `ops` (parametric edits the presets use: `bulge`, `move`, `squeeze`, `stretch`) and `offsets` (478 × 2
+holds `ops` (parametric edits the presets use: `bulge`, `move`, `squeeze`, `stretch`, `swirl`) and `offsets` (478 × 2
 per-vertex moves from dragging); both are added together. Dragging a vertex moves its neighbours with a Gaussian
 falloff (brush radius `[` / `]`). Presets (`none`, `big_eyes`, `slim`, `smile`, `tiny_mouth`, `alien`,
 `long_face`) are never overwritten: saving an edited preset creates `lenses/<preset>_1.json`, editing `none` gives

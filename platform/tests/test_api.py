@@ -82,7 +82,7 @@ def test_api_looks(env):
     assert looks and all(f['format'] == 'photofilter-1' and 'source' not in f for f in looks)
     assert 'golden' in {f['name'] for f in looks}
     page = client.get('/make').text
-    assert 'id="look-strip"' in page and 'Golden hour · ' in page and ' left' in page     # Post it to: prompt + time left
+    assert 'id="look-strip"' in page and 'Golden hour · ' in page and ' Left' in page     # Post it to: prompt + time left
 
 
 def test_join(env):

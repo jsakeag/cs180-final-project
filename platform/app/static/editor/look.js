@@ -16,9 +16,9 @@ const DEFAULTS = {
 };
 
 const MATCH_SLIDERS = [
-  ['match_amt', 'Look amount', 0, 100, "How much of the reference photo's look to copy."],
-  ['match_light', 'Copy light', 0, 100, "Copy the reference's brightness and contrast."],
-  ['match_color', 'Copy colors', 0, 100, "Copy the reference's colors and tints."],
+  ['match_amt', 'Look Amount', 0, 100, "How much of the reference photo's look to copy."],
+  ['match_light', 'Copy Light', 0, 100, "Copy the reference's brightness and contrast."],
+  ['match_color', 'Copy Colors', 0, 100, "Copy the reference's colors and tints."],
 ];
 
 const SLIDERS = [
@@ -33,20 +33,20 @@ const SLIDERS = [
     ['saturation', 'Saturation', -100, 100, 'How colorful. All the way left = black & white.'],
     ['vibrance', 'Vibrance', -100, 100, 'Like saturation, but mostly boosts the dull colors.'],
   ]],
-  ['Color grading', [
-    ['shadow_hue', 'Shadow color', 0, 360, 'Pick a color for the DARK parts of the photo.'],
-    ['shadow_amt', 'Shadow amount', 0, 100, 'How strongly to tint the dark parts.'],
-    ['highlight_hue', 'Highlight color', 0, 360, 'Pick a color for the BRIGHT parts of the photo.'],
-    ['highlight_amt', 'Highlight amount', 0, 100, 'How strongly to tint the bright parts.'],
+  ['Color Grading', [
+    ['shadow_hue', 'Shadow Color', 0, 360, 'Pick a color for the DARK parts of the photo.'],
+    ['shadow_amt', 'Shadow Amount', 0, 100, 'How strongly to tint the dark parts.'],
+    ['highlight_hue', 'Highlight Color', 0, 360, 'Pick a color for the BRIGHT parts of the photo.'],
+    ['highlight_amt', 'Highlight Amount', 0, 100, 'How strongly to tint the bright parts.'],
   ]],
   ['Detail & effects', [
     ['clarity', 'Clarity', -100, 100, 'Right = crisper, punchier detail. Left = soft and dreamy. (Not included in LUT exports.)'],
-    ['texture', 'Fine detail', -100, 100, 'Sharpens (right) or smooths (left) small detail like skin. (Not included in LUT exports.)'],
-    ['grain', 'Film grain', 0, 100, 'Adds film-like noise. (Not included in LUT exports.)'],
+    ['texture', 'Fine Detail', -100, 100, 'Sharpens (right) or smooths (left) small detail like skin. (Not included in LUT exports.)'],
+    ['grain', 'Film Grain', 0, 100, 'Adds film-like noise. (Not included in LUT exports.)'],
     ['vignette', 'Vignette', 0, 100, 'Darkens the corners. (Not included in LUT exports.)'],
   ]],
   ['Overall', [
-    ['strength', 'Filter strength', 0, 100, 'Mixes your whole filter with the original photo.'],
+    ['strength', 'Filter Strength', 0, 100, 'Mixes your whole filter with the original photo.'],
   ]],
 ];
 

@@ -22,12 +22,8 @@ const SWATCHES = {
   shadow: [[220, 40, '#2f5bea'], [180, 45, '#14857f'], [275, 40, '#7a3fd0'], [28, 40, '#8b5a2b']],
   highlight: [[40, 40, '#f0b03a'], [340, 35, '#f29ab5'], [45, 20, '#efe3c4'], [195, 35, '#a8d8ec']],
 };
-// Detail: grain and vignette are effect layers in this editor (as the presets make them); these sliders drive the
-// first such layer, adding it when moved up from 0 and removing it at 0.
-const LAYER_DETAIL = {
-  grain: {label: 'Grain', key: 'amount', max: .2, add: {size: 1.5, mono: true}},
-  vignette: {label: 'Vignette', key: 'amount', max: 1, add: {radius: .25, softness: .6, color: '#000000'}},
-};
+// Grain and vignette are effect layers of their own ("+ Effect"); the Image layer has none of their sliders.
+const LAYER_DETAIL = {};
 // A stand-in reference for looks with no matched photo (sliders only): matching is then off (strength 0).
 const NEUTRAL_STATS = Look.referenceStats(Look.sampleImage(64, 64));
 
@@ -55,7 +51,7 @@ const roundAll = v => Array.isArray(v) ? v.map(roundAll)
 export class Colour {
   // renderer: StackRenderer. onChange(save): something changed (save = the user changed it, so keep the draft).
   // ensureLayer(type, params): add a layer of that type, or update the first one (presets' grain / vignette).
-  // layers: {get(type) -> layer or undefined, remove(type)} for the Detail sliders' grain / vignette layers.
+  // layers: {get(type) -> layer or undefined, remove(type)} for the Detail section's grain layer.
   constructor({renderer, onChange, ensureLayer, layers}) {
     Object.assign(this, {renderer, onChange, ensureLayer, layers});
     this.hidden = false;          // the Image layer's eye: hide the colour change (it isn't posted either)
@@ -140,13 +136,12 @@ export class Colour {
     for (const s of Look.MATCH_SLIDERS) ms.append(this.row(...s));
     const sec = (name, ...kids) => [el('p', {className: 'sec'}, name), el('div', {className: 'ctl-group'}, ...kids)];
     const host = $('#colour-sliders');
-    host.append(...sec('Adjust', this.row(...STRENGTH), ...ADJUST.map(k => this.row(...SLIDER[k]))));
-    host.append(...sec('Color grading', this.swatches('shadow', 'Shadows'), this.swatches('highlight', 'Highlights')));
     const texture = SLIDER.texture;
-    host.append(...sec('Detail', this.layerRow('grain'), this.row('texture', 'Sharpness', texture[2], texture[3], texture[4]),
-                       this.layerRow('vignette')));
+    host.append(...sec('Adjust', this.row(...STRENGTH), ...ADJUST.map(k => this.row(...SLIDER[k])),
+                       this.row('texture', 'Sharpness', texture[2], texture[3], texture[4])));
+    host.append(...sec('Color Grading', this.swatches('shadow', 'Shadows'), this.swatches('highlight', 'Highlights')));
     const mark = el('span', {className: 'changed'});
-    host.append(el('details', {className: 'more'}, el('summary', {}, 'More adjustments', mark),
+    host.append(el('details', {className: 'more'}, el('summary', {}, 'More Adjustments', mark),
                    el('div', {className: 'ctl-group'}, ...MORE.map(k => this.row(...SLIDER[k])))));
     this.ui.sections.push({keys: MORE, mark});
   }
@@ -195,7 +190,7 @@ export class Colour {
     this.ui.detail[type] = {input, out};
     return el('label', {className: 'ctl'}, el('span', {}, d.label), input, out);
   }
-  // The grain / vignette sliders follow their layers (added by presets, edited in their own cards, removed...).
+  // The grain slider follows its layer (added by presets, edited in their own cards, removed...).
   syncLayers() {
     for (const [type, d] of Object.entries(LAYER_DETAIL)) {
       const u = this.ui.detail?.[type];
@@ -209,7 +204,7 @@ export class Colour {
 
   // The Image layer's subtitle: "Golden Hour · Brightness 56 · Warmth 78 · …"
   summary() {
-    const name = this.match ? this.match.name : this.preset && this.preset !== 'Original' ? this.preset : 'No preset';
+    const name = this.match ? this.match.name : this.preset && this.preset !== 'Original' ? this.preset : 'No Preset';
     const pct = k => Math.round((this.p[k] + 100) / 2);
     return [name, `Brightness ${pct('exposure')}`, `Warmth ${pct('warmth')}`, `Contrast ${pct('contrast')}`,
             `Saturation ${pct('saturation')}`].join(' · ');
@@ -258,7 +253,7 @@ export class Colour {
     document.querySelector('#match-sliders').hidden = !m;
     const tile = document.querySelector('#match-look');
     tile?.classList.toggle('on', m?.kind === 'photo');
-    if (tile) tile.querySelector('span:last-child').textContent = m?.kind === 'photo' ? m.name : 'Match photo';
+    if (tile) tile.querySelector('span:last-child').textContent = m?.kind === 'photo' ? m.name : 'Match Photo';
     const note = document.querySelector('#look-note');
     note.hidden = !m;
     note.replaceChildren(...(!m ? [] : [

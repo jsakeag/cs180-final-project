@@ -45,7 +45,7 @@ export class Gallery {
            name === 'Original' ? 'No look: back to the plain picture' : `Start from the “${name}” preset`,
            () => { if (name === 'Original' && this.colour.match) this.colour.pick(''); this.colour.applyPreset(name); })));
     document.querySelector('#look-strip').replaceChildren(...this.colour.looks.map(l =>
-      tile('look', l.name, l.name, `The CS180 “${l.name}” look, fitted to your picture (click again to remove it)`,
+      tile('look', l.name, l.name.replace(/(^|\s)\S/g, c => c.toUpperCase()), `The CS180 “${l.name}” look, fitted to your picture (click again to remove it)`,
            () => this.colour.pick(this.isLook(l.name) ? '' : `look:${l.name}`))));
     document.querySelector('#look-group').hidden = !this.colour.looks.length;
     document.querySelector('#lens-strip').replaceChildren(...Object.entries(this.lenses).filter(([name]) => name !== 'none')

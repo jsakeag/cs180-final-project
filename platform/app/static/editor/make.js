@@ -3,7 +3,7 @@
 import {StackRenderer, MODES, DEFAULTS} from './render.js';
 import {loadRegions} from './facemask.js';
 import {Camera, detectFace} from './camera.js';
-import {loadMesh, mesh, newLens, drag as lensDrag, faceScale, lensJSON, lensFrom, isIdentity} from './lens.js';
+import {loadMesh, mesh, newLens, drag as lensDrag, stamp as lensStamp, faceScale, lensJSON, lensFrom, isIdentity} from './lens.js';
 import {loadPaint, paintInfo, frameToUV, stroke} from './paint.js';
 import {Colour, fill} from './colour.js';
 import {Gallery} from './gallery.js';
@@ -16,12 +16,12 @@ const TYPES = {
                                                   ['intensity', 'Intensity', 0, 3, .05]]},
   blur: {label: 'Blur', blend: 'normal', opacity: .5, params: [['radius', 'Size', 0, .05, .0005]]},
   mono: {label: 'Black & white', blend: 'normal', params: []},
-  grain: {label: 'Film grain', blend: 'overlay', params: [['amount', 'Amount', 0, .4, .005], ['size', 'Grain size', 1, 8, .1]]},
-  vignette: {label: 'Vignette', blend: 'multiply', params: [['amount', 'Amount', 0, 1, .01], ['radius', 'Starts at', 0, 1.2, .01],
+  grain: {label: 'Grain', blend: 'overlay', params: [['amount', 'Amount', 0, .4, .005], ['size', 'Grain Size', 1, 8, .1]]},
+  vignette: {label: 'Vignette', blend: 'multiply', params: [['amount', 'Amount', 0, 1, .01], ['radius', 'Starts At', 0, 1.2, .01],
                                                             ['softness', 'Softness', 0, 1.5, .01]]},
-  solid: {label: 'Colour wash', blend: 'soft_light', opacity: .4, params: []},
+  solid: {label: 'Colour Wash', blend: 'soft_light', opacity: .4, params: []},
   gradient: {label: 'Gradient', blend: 'overlay', opacity: .5, params: [['angle', 'Angle', -180, 180, 1]]},
-  image: {label: 'Texture image', blend: 'screen', params: []},
+  image: {label: 'Texture Image', blend: 'screen', params: []},
   paint: {label: 'Face · Paint', blend: 'normal', params: []},
 };
 // Layer card icons: [svg body, colour class]
@@ -34,9 +34,9 @@ const LAYER_ICON = {paint: ['face', 'paint'], glow: ['spark', 'glow'], blur: ['s
   grain: ['spark', 'grain'], vignette: ['spark', 'vignette'], solid: ['spark', 'wash'], gradient: ['spark', 'wash'],
   image: ['image', 'texture']};
 const MAX_LAYERS = 12;
-const MASK_REGIONS = {face: 'Whole face', skin: 'Skin', lips: 'Lips', mouth: 'Mouth (opening)', eyes: 'Eyes',
-  left_eye: 'Left eye', right_eye: 'Right eye', irises: 'Irises', brows: 'Eyebrows', nose: 'Nose',
-  background: 'Background (not the face)'};
+const MASK_REGIONS = {face: 'Whole Face', skin: 'Skin', lips: 'Lips', mouth: 'Mouth (Opening)', eyes: 'Eyes',
+  left_eye: 'Left Eye', right_eye: 'Right Eye', irises: 'Irises', brows: 'Eyebrows', nose: 'Nose',
+  background: 'Background (Not The Face)'};
 const DRAFT = 'fotd-draft-v1';
 
 const $ = s => document.querySelector(s);
@@ -58,6 +58,7 @@ let face = null;                 // landmarks of what's shown (webcam or test po
 let shown = null;                // the same after the lens (what's on screen)
 let camera = null, frame = 0, frozen = false;   // webcam: a render loop runs instead of draw()
 let editing = false, brush = .15, dragging = null, hover = null, mouse = null;
+let meshTool = 'push';        // Edit the mesh: push (drag points) or a bulge / pinch / swirl stamp where you click
 const lensUndo = [];
 const PICK_PX = 18;              // screen pixels: how close a press must be to a mesh point
 
@@ -78,7 +79,7 @@ function live() {
     if (gallery && performance.now() - galleryAt > 2000) { galleryAt = performance.now(); gallery.setSource(camera.video, camera.face(), true); }
   }
   frameOnce();
-  setFaceStatus(face ? '' : 'No face found');
+  setFaceStatus(face ? '' : 'No Face Found');
   requestAnimationFrame(live);
 }
 function changed() { saveDraft(); draw(); }
@@ -99,6 +100,64 @@ function ensureLayer(type, params) {          // presets' grain / vignette: upda
   Object.assign(L, params, {visible: true});
   rebuild();
 }
+// ---- dropdowns: each <select> gets a styled button and menu (the select stays, hidden, as the value) ------------------
+// "Action" menus (+ Face layer, + Effect layer, Stack presets) always show their label; the others show the choice.
+let openMenu = null;
+function closeMenu() {
+  if (!openMenu) return;
+  openMenu.list.hidden = true; openMenu.btn.setAttribute('aria-expanded', 'false'); openMenu.wrap.classList.remove('open');
+  openMenu = null;
+}
+document.addEventListener('pointerdown', e => { if (openMenu && !openMenu.wrap.contains(e.target)) closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && openMenu) { const b = openMenu.btn; closeMenu(); b.focus(); } });
+function dropdown(sel) {
+  if (sel.dataset.dd) return;
+  sel.dataset.dd = '1';
+  const action = sel.classList.contains('add') || sel.id === 'stack-presets';
+  const wrap = el('div', {className: 'dd' + (action ? ' action' : '')});
+  sel.replaceWith(wrap);
+  const btn = el('button', {type: 'button', className: 'dd-btn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
+                            'aria-label': sel.getAttribute('aria-label') || undefined, title: sel.title || undefined});
+  const list = el('div', {className: 'dd-list', role: 'listbox', hidden: true});
+  sel.hidden = true;
+  wrap.append(sel, btn, list);
+  const label = () => {
+    const o = sel.selectedOptions[0];
+    btn.textContent = action || !o ? sel.options[0].textContent : o.textContent;
+    btn.disabled = sel.disabled;
+  };
+  const items = () => [...list.querySelectorAll('button:not(:disabled)')];
+  const open = () => {
+    closeMenu();
+    list.replaceChildren(...[...sel.options].filter(o => !(action && o.value === '') && !o.hidden).map(o =>
+      el('button', {type: 'button', role: 'option', className: 'dd-item' + (!action && o.selected ? ' on' : ''),
+                    disabled: o.disabled, 'data-value': o.value, 'aria-selected': !action && o.selected,
+                    onclick: () => {
+                      closeMenu();
+                      sel.value = o.value;
+                      sel.dispatchEvent(new Event('change', {bubbles: true}));
+                      label();
+                    }}, o.textContent)));
+    list.hidden = false; btn.setAttribute('aria-expanded', 'true'); wrap.classList.add('open');
+    const r = btn.getBoundingClientRect();
+    wrap.classList.toggle('up', r.bottom + list.offsetHeight + 8 > innerHeight && r.top > list.offsetHeight + 8);
+    openMenu = {wrap, btn, list};
+    (list.querySelector('.on:not(:disabled)') || items()[0])?.focus();
+  };
+  btn.onclick = e => { e.preventDefault(); e.stopPropagation(); openMenu?.wrap === wrap ? closeMenu() : open(); };
+  btn.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open(); } };
+  list.onkeydown = e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const all = items(), i = all.indexOf(document.activeElement);
+    all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
+  };
+  sel.addEventListener('change', label);
+  label();
+  return wrap;
+}
+document.querySelectorAll('#add-face, #add-effect, #stack-presets').forEach(dropdown);
+
 function setFaceStatus(text) { const f = $('#facestatus'); f.textContent = text; f.hidden = !text; }
 // The picture's source: the header toggle, the badge on the preview and Freeze frame.
 function updateSourceUI() {
@@ -107,14 +166,19 @@ function updateSourceUI() {
   const badge = $('#source-badge');
   badge.hidden = !camera && !photoShown;
   badge.classList.toggle('live', !!camera);
-  badge.querySelector('span').textContent = camera ? 'Live webcam' : 'Your photo';
+  badge.querySelector('span').textContent = camera ? 'Live Webcam' : 'Your Photo';
   $('#freeze').hidden = !camera;
-  $('#freeze').textContent = frozen ? 'Unfreeze' : 'Freeze frame';
+  $('#freeze').textContent = frozen ? 'Unfreeze' : 'Freeze Frame';
   $('#freeze').classList.toggle('held', frozen);
 }
 function updateImageCard() {
   $('#image-sub').textContent = colourPanel.summary();
   eye($('#image-eye'), !colourPanel.hidden);
+  updateReset();
+}
+// "Reset all" is greyed out when there's nothing to reset: no layers, no face shape and a plain Image layer.
+function updateReset() {
+  $('#reset-all').disabled = !state.layers.length && !state.lensOn && colourPanel.neutral && !colourPanel.match;
 }
 function eye(b, on) { b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); }
 // "5 layers · 4 face" on the preview: the Image layer, the face shape and the effect layers; face = on the face.
@@ -122,7 +186,7 @@ function updateCount() {
   const n = 1 + (state.lensOn ? 1 : 0) + state.layers.length;
   const onFace = (state.lensOn ? 1 : 0) + state.layers.filter(L => L.type === 'paint' ||
     (L.mask && !L.mask.invert && !L.mask.face.includes('background'))).length;
-  $('#layer-count').textContent = `${n} layer${n === 1 ? '' : 's'}` + (onFace ? ` · ${onFace} face` : '');
+  $('#layer-count').textContent = `${n} Layer${n === 1 ? '' : 's'}` + (onFace ? ` · ${onFace} Face` : '');
 }
 // Read-only hook for the browser tests (tests/e2e_editor.py): where the face mesh is on screen.
 window.__editor = {shown: () => shown, lens: () => state.lens && lensJSON(state.lens),
@@ -205,8 +269,8 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keyup', e => { if (e.code === 'Space' && !typing(e.target)) { e.preventDefault(); compare(false); } });
 
 // ---- face lens: presets + dragging the mesh -----------------------------------------------
-const PRESET_LABELS = {none: 'None', big_eyes: 'Big eyes', slim: 'Slim', smile: 'Smile', tiny_mouth: 'Tiny mouth',
-  alien: 'Alien', long_face: 'Long face'};
+const PRESET_LABELS = {none: 'None', big_eyes: 'Big Eyes', slim: 'Slim', smile: 'Smile', tiny_mouth: 'Tiny Mouth',
+  alien: 'Alien', long_face: 'Long Face', bubble_nose: 'Bubble Nose', pinched: 'Pinched Face', twisted: 'Twisted'};
 function setLensPreset(name) {                     // from the Face · Shape card's tiles
   lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
   const keep = state.lens.offsets;
@@ -241,43 +305,50 @@ $('#lens-remove').onclick = e => {
   changed(); updateLensUI(); updateCards();
 };
 $('#image-eye').onclick = e => { e.stopPropagation(); colourPanel.setHidden(!colourPanel.hidden); updateImageCard(); };
-$('#edit-mesh').onclick = () => { editing = !editing; hover = null; if (editing) setPainting(null); updateLensUI(); draw(); };
+let showMesh = false;      // draw the face's points on the preview (the tools work either way)
+$('#edit-mesh').onclick = () => { showMesh = !showMesh; updateLensUI(); draw(); };
 $('#freeze').onclick = () => { frozen = !frozen; updateSourceUI(); };
 $('#lens-undo').onclick = () => {
   const u = lensUndo.pop();
   if (u) { Object.assign(state.lens, u); changed(); }
   updateLensUI();
 };
-$('#mesh-reset').onclick = () => {                  // the whole lens: preset and drags
+$('#mesh-reset').onclick = () => {                  // the whole lens: shape and edits
   lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
-  state.lens = newLens('none');
+  state.lens = newLens('none'); state.lensAmount = 100;
   changed(); updateLensUI();
 };
-$('#lens-reset').onclick = () => {
-  lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
-  state.lens.offsets = new Float32Array(state.lens.offsets.length);
-  changed(); updateLensUI();
-};
+document.querySelectorAll('#mesh-tool button').forEach(b => b.onclick = () => {
+  meshTool = b.dataset.tool;
+  document.querySelectorAll('#mesh-tool button').forEach(x => x.classList.toggle('on', x === b));
+  updateLensUI();
+});
 $('#brush').oninput = e => { brush = parseFloat(e.target.value); $('#brush-out').value = brush.toFixed(2); fill(e.target); drawOverlay(); };
 
 function updateLensUI() {
   if (!state.lens) return;
+  // The hand tools are live while the Face · Shape card is in the list and open (and no face paint is in progress).
+  editing = state.lensOn && openCard === 'lens' && !painting;
   if (!isIdentity(state.lens)) state.lensOn = true;
   const preset = mesh().presets[state.lens.name] && state.lens.name !== 'none';
-  $('#lens-name').textContent = (state.lens.name === 'none' ? 'Pick a shape' : PRESET_LABELS[state.lens.name] || 'Custom') +
-    (state.lens.offsets.some(v => v !== 0) ? ' · edited' : '') + (preset ? ` · ${state.lensAmount}%` : '');
+  const edited = state.lens.offsets.some(v => v !== 0);
+  $('#lens-name').textContent = (state.lens.name === 'none' ? (edited ? 'Your Own Shape' : 'Pick A Shape')
+    : (PRESET_LABELS[state.lens.name] || 'Custom') + (edited ? ' · edited' : '')) + (preset ? ` · ${state.lensAmount}%` : '');
   $('#lens-layer').hidden = !state.lensOn;
   eye($('#lens-eye'), !state.lensHidden);
   $('#lens-amount').value = state.lensAmount; $('#lens-amount').disabled = !preset; fill($('#lens-amount'));
   $('#lens-amount-out').value = `${state.lensAmount}%`;
-  $('#edit-mesh').classList.toggle('on', editing);
-  $('#edit-mesh').textContent = editing ? 'Done editing' : 'Edit the mesh';
-  $('#mesh-tools').hidden = !editing;
+  $('#edit-mesh').classList.toggle('on', showMesh);
+  $('#edit-mesh').setAttribute('aria-pressed', showMesh);
+  $('#edit-mesh').textContent = showMesh ? 'Hide Mesh' : 'Show Mesh';
+  $('#mesh-hint').textContent = !face ? 'No face found yet: open a photo or face the webcam.'
+    : meshTool === 'push' ? 'Drag on the face in the preview; nearby points follow.'
+    : `Click on the face in the preview to ${meshTool} it there; click again for more.`;
   $('#lens-undo').disabled = !lensUndo.length;
-  $('#mesh-reset').hidden = isIdentity(state.lens);
+  $('#mesh-reset').disabled = isIdentity(state.lens);
   canvas.classList.toggle('editing', editing);
   gallery?.mark();
-  updateCount();
+  updateCount(); updateReset();
 }
 
 // Screen position -> image pixel (the preview is letterboxed by object-fit and mirrored for the webcam)
@@ -339,11 +410,11 @@ function paintAt(p) {
 }
 function setPainting(L) {
   painting = L;
-  if (L) { editing = false; hover = null; updateLensUI(); }
+  hover = null; updateLensUI();
   canvas.classList.toggle('editing', !!L || editing);
   document.querySelectorAll('.paint-toggle').forEach(b => {
     const on = b.closest('.layer')?.dataset.index == state.layers.indexOf(L) && !!L;
-    b.classList.toggle('on', on); b.textContent = on ? 'Done painting' : 'Paint on the face';
+    b.classList.toggle('on', on); b.textContent = on ? 'Done Painting' : 'Paint On The Face';
   });
   drawOverlay();
 }
@@ -363,6 +434,11 @@ canvas.addEventListener('pointerdown', e => {
   if (i === null) return;
   lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
   if (lensUndo.length > 50) lensUndo.shift();
+  if (meshTool !== 'push') {                       // a stamp: one click, one bulge / pinch / swirl
+    lensStamp(state.lens, face, [p.x, p.y], meshTool, brush);
+    changed(); updateLensUI();
+    return;
+  }
   dragging = {i, last: p};
   canvas.setPointerCapture(e.pointerId);
   updateLensUI();
@@ -405,16 +481,18 @@ function drawOverlay() {
   if (!editing || !shown || before) return;
   const at = i => [shown[i][0] + .5, shown[i][1] + .5];
   ctx.lineWidth = s;
-  ctx.strokeStyle = 'rgba(255,255,255,.28)';
-  ctx.beginPath();
-  for (const [a, b] of mesh().tesselation) { ctx.moveTo(...at(a)); ctx.lineTo(...at(b)); }
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(196,181,253,.85)';
-  ctx.beginPath();
-  for (const [a, b] of mesh().contours) { ctx.moveTo(...at(a)); ctx.lineTo(...at(b)); }
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,.75)';
-  for (let i = 0; i < shown.length; i++) { const [x, y] = at(i); ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
+  if (showMesh) {                                  // "Show mesh": the triangles, outlines and points
+    ctx.strokeStyle = 'rgba(255,255,255,.28)';
+    ctx.beginPath();
+    for (const [a, b] of mesh().tesselation) { ctx.moveTo(...at(a)); ctx.lineTo(...at(b)); }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(196,181,253,.85)';
+    ctx.beginPath();
+    for (const [a, b] of mesh().contours) { ctx.moveTo(...at(a)); ctx.lineTo(...at(b)); }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    for (let i = 0; i < shown.length; i++) { const [x, y] = at(i); ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
+  }
   const i = dragging ? dragging.i : hover;
   if (i !== null && i !== undefined) {
     const [x, y] = at(i);
@@ -493,10 +571,10 @@ function card(L, i) {
     slider(L, 'opacity', 'Opacity', 0, 1, .01, resub),
     ...TYPES[L.type].params.map(p => slider(L, ...p, () => colourPanel.syncLayers())));
   if (L.type === 'grain')
-    body.append(el('label', {className: 'ctl'}, el('span', {}, 'Colour grain'),
+    body.append(el('label', {className: 'ctl'}, el('span', {}, 'Colour Grain'),
       el('input', {type: 'checkbox', checked: L.mono === false, onchange: e => { L.mono = !e.target.checked; changed(); }})));
   if (L.type === 'solid' || L.type === 'vignette')
-    body.append(colour(L, () => L.color, v => { L.color = v; }, L.type === 'vignette' ? 'Edge colour' : 'Colour'));
+    body.append(colour(L, () => L.color, v => { L.color = v; }, L.type === 'vignette' ? 'Edge Colour' : 'Colour'));
   if (L.type === 'gradient') {
     const row = el('div', {className: 'ctl colours'}, el('span', {}, 'Colours'));
     L.colors.forEach((c, j) => row.append(el('input', {type: 'color', value: c,
@@ -508,6 +586,7 @@ function card(L, i) {
     body.append(row);
   }
   if (L.type !== 'paint') body.append(maskControls(L));
+  body.querySelectorAll('select').forEach(dropdown);
   if (L.type === 'paint') body.append(paintControls(L));
   if (L.type === 'image')
     body.append(el('label', {className: 'ctl'}, el('span', {}, L._b64 ? 'Replace' : 'Image'),
@@ -524,6 +603,8 @@ function updateCards() {
   $('#lens-layer').classList.toggle('open', openCard === 'lens');
   document.querySelectorAll('#layers .layer').forEach(li =>
     li.classList.toggle('open', openCard === state.layers[Number(li.dataset.index)]));
+  updateLensUI();                                  // the hand tools are live while Face · Shape is open
+  drawOverlay();
 }
 document.querySelectorAll('#base-layers .layer-head').forEach(h =>
   h.addEventListener('click', e => { if (!e.target.closest('button')) toggleCard(h.dataset.open); }));
@@ -563,7 +644,7 @@ function paintControls(L) {
   const on = painting === L;
   return el('div', {className: 'mask'},
     el('button', {className: 'button ghost small-btn paint-toggle' + (on ? ' on' : ''),
-                  onclick: () => setPainting(painting === L ? null : L)}, on ? 'Done painting' : 'Paint on the face'),
+                  onclick: () => setPainting(painting === L ? null : L)}, on ? 'Done Painting' : 'Paint On The Face'),
     el('label', {className: 'ctl colour'}, el('span', {}, 'Colour'),
        el('input', {type: 'color', value: P.color, oninput: e => { P.color = e.target.value; P.erase = false; rebuildSoon(); }})),
     slider(P, 'brush', 'Brush', .01, .3, .005),
@@ -596,11 +677,11 @@ function maskControls(L) {
       if (!v) delete L.mask;
       rebuild();
     }},
-    el('option', {value: ''}, 'Whole picture'),
+    el('option', {value: ''}, 'Whole Picture'),
     ...Object.entries(MASK_REGIONS).map(([k, label]) => el('option', {value: k, selected: L.mask?.face?.[0] === k}, label)));
-  wrap.append(el('label', {className: 'ctl'}, el('span', {}, 'Apply to'), sel));
+  wrap.append(el('label', {className: 'ctl'}, el('span', {}, 'Apply To'), sel));
   if (L.mask) {
-    wrap.append(slider(L.mask, 'feather', 'Soft edge', 0, .5, .005),
+    wrap.append(slider(L.mask, 'feather', 'Soft Edge', 0, .5, .005),
                 slider(L.mask, 'grow', 'Grow', -.5, 1, .01),
                 el('label', {className: 'ctl'}, el('span', {}, 'Invert'),
                    el('input', {type: 'checkbox', checked: !!L.mask.invert,
@@ -621,17 +702,19 @@ function rebuild() {
   if (openCard && typeof openCard === 'object' && !state.layers.includes(openCard)) openCard = null;
   list.replaceChildren(...state.layers.map((L, i) => card(L, i)).reverse());   // top layer first, as in Photoshop
   const full = state.layers.length >= MAX_LAYERS;
-  for (const o of $('#add').querySelectorAll('option')) {
+  for (const o of document.querySelectorAll('#add-face option, #add-effect option')) {
     if (o.value === 'lens') o.disabled = state.lensOn;
     else if (TYPES[o.value]) o.disabled = full;
   }
+  updateReset();
   updateCards(); updateCount();
   colourPanel.syncLayers();
   changed();
 }
 
 let starters = [];
-$('#add').onchange = e => {
+// "+ Face" and "+ Effect" add a layer; "Stack presets" loads a ready-made stack; "Reset" goes back to a plain Image layer.
+function addLayer(e) {
   const v = e.target.value;
   e.target.value = '';
   if (!v) return;
@@ -639,15 +722,28 @@ $('#add').onchange = e => {
     state.lensOn = true; state.lensHidden = false; openCard = 'lens';
     updateLensUI(); updateCards(); saveDraft(); commit();   // its own undo step, before a shape is picked
     $('#lens-layer').scrollIntoView({block: 'nearest', behavior: 'smooth'});
-  } else if (v === 'clear') {
-    if (state.layers.length && confirm('Remove all effect layers?')) { state.layers = []; rebuild(); }
-  } else if (v.startsWith('starter:')) {
-    const s = starters.find(x => x.name === v.slice(8));
-    if (s && (!state.layers.length || confirm('Replace your effect layers with this stack?'))) load(s);
   } else if (TYPES[v] && state.layers.length < MAX_LAYERS) {
     const L = newLayer(v);
     state.layers.push(L); openCard = L; rebuild();
   }
+}
+$('#add-face').onchange = addLayer;
+$('#add-effect').onchange = addLayer;
+$('#stack-presets').onchange = e => {
+  const s = starters.find(x => x.name === e.target.value);
+  e.target.value = '';
+  if (s && (!state.layers.length || confirm('Replace your effect layers with this stack?'))) load(s);
+};
+$('#reset-all').onclick = () => {
+  if (!confirm('Remove every layer and reset the Image layer? (Undo brings it back.)')) return;
+  commit();                                        // what's on screen now is the step Undo goes back to
+  setPainting(null); editing = false;
+  state.layers = [];
+  state.lens = newLens('none'); state.lensOn = false; state.lensHidden = false; state.lensAmount = 100;
+  colourPanel.fromJSON(null);
+  openCard = 'image';
+  updateLensUI(); updateImageCard(); colourPanel.update();
+  rebuild();
 };
 
 // Texture images: shrunk to <= 1024 px and re-encoded as PNG (the server accepts PNG up to 1.5 MB).
@@ -776,8 +872,9 @@ Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then((
                          onLens: setLensPreset});
   gallery.build();
   starters = list;
-  $('#starter-group').replaceChildren(...starters.map(s => el('option', {value: `starter:${s.name}`}, s.name)));
-  $('#starter-group').hidden = !starters.length;
+  const pretty = n => n.replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase());
+  $('#stack-presets').append(...starters.map(s => el('option', {value: s.name}, pretty(s.name))));
+  $('#stack-presets').closest('.dd').hidden = !starters.length;
   const tryId = new URLSearchParams(location.search).get('try');
   if (!(tryId && await loadSubmitted(tryId))) {
     let draft = null;
