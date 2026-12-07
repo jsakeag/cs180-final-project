@@ -15,7 +15,6 @@
       <button type="button" data-show="request" aria-pressed="false">Requests</button>
     </div>
     <span class="spacer"></span>
-    <button type="button" class="rbtn hp-cam-toggle" id="cam-toggle" aria-pressed="false">Webcam: Off</button>
     <span id="hp-count">{{ posts|length }} post{{ '' if posts|length == 1 else 's' }}</span>
   </div>
 
@@ -54,17 +53,18 @@
             <canvas class="hp-canvas" role="img" aria-label="{{ p.title }} on your webcam or photo"></canvas>
             <div class="hp-off">
               <p>See <strong>{{ p.title }}</strong> on your face</p>
-              <button type="button" class="rbtn primary hp-cam">Turn on webcam</button>
-              <p class="small hp-off-note">or <strong>Try it</strong> on a photo. Pictures stay on your device.</p>
+              <div class="hp-off-btns"><button type="button" class="rbtn primary hp-cam">Try it</button>
+              <label class="rbtn hp-up">Upload photo<input type="file" accept="image/*" hidden></label></div>
+              <p class="small hp-off-note"><strong>Try it</strong> uses your webcam. Pictures stay on your device.</p>
             </div>
             <span class="hp-before-tag" hidden>Before</span>
             <div class="hp-corner">
               <button type="button" class="rbtn hp-flip" aria-pressed="false">See before</button>
-              <label class="rbtn hp-try" title="Pick a photo and see it with this filter">Try it<input type="file" accept="image/*" hidden></label>
-              <button type="button" class="rbtn hp-back" hidden>Back to webcam</button>
+              <button type="button" class="rbtn hp-try hp-cam" aria-pressed="false" title="See this filter on your webcam">Try it</button>
+              <label class="rbtn hp-up" title="Pick a photo and see it with this filter">Upload photo<input type="file" accept="image/*" hidden></label>
             </div>
           </div>
-          <div class="win-status"><span class="hp-src">Your webcam</span><span class="spacer"></span>
+          <div class="win-status"><span class="hp-src">Off</span><span class="spacer"></span>
             <span>Rank {{ p.rank }}</span></div>
         </div>
         <div class="hp-actions">
@@ -244,38 +244,51 @@
 })();
 </script>
 <script type="module">
-// Every picture on this page is a filter drawn live on your webcam, or on a photo you pick ("Try it"): live.js.
-import {Live, readPhoto, cameraAllowed} from '/static/editor/live.js';
+// Every picture on this page is a filter drawn live in the browser (live.js): on your webcam once you pick
+// "Try it" on that post, or on a photo you upload. The webcam only runs while some post is trying it.
+import {Live, readPhoto} from '/static/editor/live.js';
 const live = new Live();
-const toggle = document.getElementById('cam-toggle');
 const setNote = text => document.querySelectorAll('.hp-off-note').forEach(n => n.innerHTML = text);
 if (!live.renderer) {
   setNote('This browser can’t draw filters (it has no WebGL2).');
-  document.querySelectorAll('.hp-cam, .hp-try, .hp-flip').forEach(b => b.hidden = true);
-  toggle.hidden = true;
+  document.querySelectorAll('.hp-cam, .hp-up, .hp-flip').forEach(b => b.hidden = true);
 }
 live.onCamera = (on, err) => {
-  document.body.classList.toggle('cam-on', on);
-  toggle.textContent = on ? 'Webcam: On' : 'Webcam: Off';
-  toggle.setAttribute('aria-pressed', on);
-  toggle.classList.toggle('on', on);
-  if (err) setNote(err.name === 'NotAllowedError' ? 'The webcam is blocked for this site: <strong>Try it</strong> on a photo instead.'
-                                                   : 'No webcam found: <strong>Try it</strong> on a photo instead.');
+  if (err) setNote(err.name === 'NotAllowedError' ? 'The webcam is blocked for this site: <strong>Upload photo</strong> instead.'
+                                                   : 'No webcam found: <strong>Upload photo</strong> instead.');
 };
-const start = () => live.startCamera().catch(() => {});
-toggle.addEventListener('click', () => live.camera ? live.stopCamera() : start());
-document.querySelectorAll('.hp-cam').forEach(b => b.addEventListener('click', start));
+const trying = new Set();                             // posts on the webcam now
 
-for (const c of document.querySelectorAll('canvas.hp-canvas[data-filter]')) live.add(c, c.dataset.filter);   // sidebar
+for (const c of document.querySelectorAll('canvas.hp-canvas[data-filter]')) live.add(c, c.dataset.filter);   // sidebar: only while the webcam is on
 for (const pic of document.querySelectorAll('.hp-pic')) {
   const view = live.add(pic.querySelector('canvas'), pic.dataset.filter);
-  const flip = pic.querySelector('.hp-flip'), back = pic.querySelector('.hp-back');
+  view.cam = false;
+  const flip = pic.querySelector('.hp-flip'), corner = pic.querySelector('.hp-try');
+  const src = pic.closest('.hp-shot').querySelector('.hp-src');
   view.onFail = () => {
     pic.classList.add('failed');
     pic.querySelector('.hp-off').replaceChildren(Object.assign(document.createElement('p'), {textContent: 'This filter couldn’t be loaded.'}));
     pic.querySelector('.hp-corner').hidden = true;
   };
-  const src = pic.closest('.hp-shot').querySelector('.hp-src');
+  const show = () => {                                // what this post is drawn on now
+    const cam = view.cam && !view.photo;
+    pic.classList.toggle('live', cam);
+    corner.textContent = cam ? 'Stop webcam' : 'Try it';
+    corner.setAttribute('aria-pressed', cam); corner.classList.toggle('on', cam);
+    if (!view.photo) src.textContent = cam ? 'Your webcam' : 'Off';
+  };
+  const stop = () => {
+    view.cam = false; trying.delete(view); view.useWebcam(); show();
+    if (!trying.size) live.stopCamera();
+  };
+  const tryIt = async () => {
+    if (view.cam && !view.photo) return stop();
+    view.cam = true; trying.add(view);
+    if (view.photo) { view.useWebcam(); pic.classList.remove('photo'); }
+    show();
+    try { await live.startCamera(); } catch { stop(); }
+  };
+  pic.querySelectorAll('.hp-cam').forEach(b => b.addEventListener('click', tryIt));
   flip.addEventListener('click', () => {
     const on = !view.before;
     view.setBefore(on);
@@ -283,26 +296,20 @@ for (const pic of document.querySelectorAll('.hp-pic')) {
     flip.textContent = on ? 'See after' : 'See before';
     pic.querySelector('.hp-before-tag').hidden = !on;
   });
-  pic.querySelector('.hp-try input').addEventListener('change', async e => {
+  pic.querySelectorAll('.hp-up input').forEach(inp => inp.addEventListener('change', async e => {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
     src.textContent = 'Reading your photo…';
     try {
       const photo = await readPhoto(file);
+      if (view.cam) { view.cam = false; trying.delete(view); if (!trying.size) live.stopCamera(); }
       view.usePhoto(photo);
       pic.classList.add('photo');
-      back.hidden = false;
+      show();
       src.textContent = photo.face ? 'Your photo' : 'Your photo (no face found: face effects are off)';
-    } catch { src.textContent = 'Couldn’t read that photo'; }
-  });
-  back.addEventListener('click', () => {
-    view.useWebcam();
-    pic.classList.remove('photo');
-    back.hidden = true;
-    src.textContent = 'Your webcam';
-  });
+    } catch { src.textContent = 'Couldn’t read that photo'; show(); }
+  }));
 }
-if (await cameraAllowed()) start();                  // already allowed: no prompt, so start right away
 </script>
 {% endblock %}

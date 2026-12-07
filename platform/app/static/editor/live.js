@@ -124,10 +124,10 @@ export class Live {
     const live = this;
     const fps = Number(canvas.dataset.fps) || 0;      // data-fps: draw this view at most this often (0 = every turn)
     const v = {canvas, id, f: null, before: false, photo: null, visible: false, stage: null, fitAt: 0, onFail: () => {},
-               every: fps ? 1000 / fps : 0, drawnAt: 0,
+               every: fps ? 1000 / fps : 0, drawnAt: 0, cam: true,   // cam: draw the webcam here
                setBefore(on) { v.before = on; if (v.photo) live.drawPhoto(v); },
                usePhoto(photo) { v.photo = photo; v.stage = null; live.drawPhoto(v); },
-               useWebcam() { v.photo = null; v.stage = null; v.fitAt = 0; if (!live.camera) live.clear(v); },
+               useWebcam() { v.photo = null; v.stage = null; v.fitAt = 0; if (!live.camera || !v.cam) live.clear(v); },
                setFilter(newId) { v.id = newId; v.f = null; v.stage = null; v.fitAt = 0; live.load(v); }};
     canvas._view = v;
     this.views.add(v);
@@ -186,7 +186,7 @@ export class Live {
   tick() {
     if (!this.camera?.video) return;
     const t0 = performance.now();
-    const due = [...this.views].filter(v => v.visible && !v.photo && v.f && t0 - v.drawnAt >= v.every);
+    const due = [...this.views].filter(v => v.visible && v.cam && !v.photo && v.f && t0 - v.drawnAt >= v.every);
     if (due.length) {
       const video = this.camera.video, w = video.videoWidth, h = video.videoHeight, k = Math.min(1, EDGE / Math.max(w, h));
       const g = this.grab;

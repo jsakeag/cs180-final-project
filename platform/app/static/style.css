@@ -454,8 +454,8 @@ body.trying #submit, body.trying #name-row { display: none; }
 .hp-off p { margin: 0; }
 .hp-off .small { color: #cfc6b8; max-width: 34ch; }
 .hp-off .rbtn { padding: .5rem 1.1rem; }
-.cam-on .hp-off, .hp-pic.photo .hp-off { display: none; }
-.cam-on .hp-pic.failed .hp-off { display: flex; }
+.hp-pic.live .hp-off, .hp-pic.photo .hp-off { display: none; }
+.hp-pic.failed .hp-off { display: flex; }
 .hp-corner { position: absolute; right: .5rem; top: .5rem; z-index: 1; display: flex; gap: .4rem; }
 .hp-corner .rbtn { font-size: 12px; padding: .2rem .6rem; }
 label.rbtn { display: inline-block; }
@@ -544,3 +544,4 @@ label.rbtn { display: inline-block; }
 .hp-answer { border: 1px dashed var(--line); border-radius: 4px; background: #fbeaec; padding: .45rem .5rem .45rem .7rem; }
 .dest.answering { background: #fbeaec; cursor: default; margin: .5rem 0 0; }
 a.hp-tag { text-decoration: none; }
+.hp-off-btns { display: flex; gap: .5rem; }
