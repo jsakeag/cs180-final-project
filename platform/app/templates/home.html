@@ -38,9 +38,9 @@
     <article class="hp-post" id="f-{{ p.id }}" data-kind="filter" data-id="{{ p.id }}" data-day="{{ 'today' if p.is_today else 'yesterday' }}" data-order="{{ loop.index }}"
              data-created="{{ p.created }}">
       <div class="hp-score">
-        <button type="button" class="hp-vote up" data-v="1" aria-label="Upvote" aria-pressed="{{ 'true' if p.mine == 1 else 'false' }}">▲</button>
+        <button type="button" class="hp-vote up" data-v="1"{% if p.own %} disabled title="You can’t vote on your own filter"{% endif %} aria-label="Upvote" aria-pressed="{{ 'true' if p.mine == 1 else 'false' }}">▲</button>
         <span class="hp-points" title="Upvotes minus downvotes">{{ p.score }}</span>
-        <button type="button" class="hp-vote down" data-v="-1" aria-label="Downvote" aria-pressed="{{ 'true' if p.mine == -1 else 'false' }}">▼</button>
+        <button type="button" class="hp-vote down" data-v="-1"{% if p.own %} disabled title="You can’t vote on your own filter"{% endif %} aria-label="Downvote" aria-pressed="{{ 'true' if p.mine == -1 else 'false' }}">▼</button>
       </div>
       <div class="hp-body">
         <div class="hp-head">
@@ -180,8 +180,15 @@
                             body: JSON.stringify({id: Number(post.dataset.id), value: was ? 0 : Number(vote.dataset.v)})})
         .then(async r => {
           const body = await r.json().catch(() => ({}));
-          if (!r.ok) { vote.title = body.detail || 'Vote failed'; post.querySelector('.hp-points').title = vote.title;
-                       post.classList.add('vote-refused'); setTimeout(() => post.classList.remove('vote-refused'), 1200); return; }
+          if (!r.ok) {                                 // say why, where you clicked
+            const msg = body.detail || 'Vote failed';
+            let note = post.querySelector('.hp-vote-msg');
+            note ||= post.querySelector('.hp-score').appendChild(Object.assign(document.createElement('span'), {className: 'hp-vote-msg'}));
+            note.textContent = msg[0].toUpperCase() + msg.slice(1);
+            post.classList.add('vote-refused');
+            clearTimeout(note._t); note._t = setTimeout(() => { note.remove(); post.classList.remove('vote-refused'); }, 3000);
+            return;
+          }
           post.querySelector('.hp-points').textContent = body.score;
           post.querySelectorAll('.hp-vote').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.v) === body.mine));
         });

@@ -546,3 +546,7 @@ label.rbtn { display: inline-block; }
 a.hp-tag { text-decoration: none; }
 .hp-off-btns { display: flex; gap: .5rem; }
 .hp-takes { display: flex; flex-wrap: wrap; gap: .4rem; margin: .2rem 0 .6rem; }
+.hp-score { position: relative; }
+.hp-vote-msg { position: absolute; left: 100%; top: 0; z-index: 3; width: max-content; max-width: 22ch; margin-left: .4rem;
+  padding: .3rem .5rem; background: #1b1a19; color: #fff; font-size: .78rem; border-radius: 3px; }
+.hp-vote:disabled { opacity: .35; cursor: not-allowed; }

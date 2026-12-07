@@ -196,6 +196,11 @@ def home(request: Request):
             days.append(dict(day=d, text=text, top=top, count=len(board), lead=top or (board[0] if board else None),
                              closes=C.closes_label(d), is_today=d == today))
         posts.sort(key=lambda p: (p['score'], p['created']), reverse=True)
+        ids = [p['id'] for p in posts]               # your own filters: no vote buttons (the server refuses them)
+        subs = [dict(r) for r in con.execute(f"SELECT id, maker FROM submissions WHERE id IN ({','.join('?' * len(ids))})", ids)]
+        own = _own(con, voter_id(request), subs, maker_cookie(request)) if ids else set()
+        for p in posts:
+            p['own'] = p['id'] in own
         # filter requests from the last two days ("Submit a request"), newest first, after the filters
         for r in con.execute("SELECT q.id, q.text, q.name, q.created, COUNT(s.id) n FROM requests q LEFT JOIN submissions s "
                              "ON s.request = q.id AND s.status = 'ready' WHERE q.created > ? GROUP BY q.id ORDER BY q.id DESC",
