@@ -441,4 +441,4 @@ def test_answering_a_request(env):
     assert client.post('/api/submissions', params={'request': 999}, content=bundle_json('X')).status_code == 404
     sid = client.post('/api/submissions', params={'request': rid}, content=bundle_json('Flashy')).json()['id']
     page = client.get('/').text
-    assert f'href="#r-{rid}"' in page and '1 take in the feed' in page and f'id="f-{sid}"' in page
+    assert f'href="#r-{rid}"' in page and f'class="rbtn hp-take" href="/#f-{sid}"' in page and f'id="f-{sid}"' in page

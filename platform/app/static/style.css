@@ -545,3 +545,4 @@ label.rbtn { display: inline-block; }
 .dest.answering { background: #fbeaec; cursor: default; margin: .5rem 0 0; }
 a.hp-tag { text-decoration: none; }
 .hp-off-btns { display: flex; gap: .5rem; }
+.hp-takes { display: flex; flex-wrap: wrap; gap: .4rem; margin: .2rem 0 .6rem; }

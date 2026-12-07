@@ -28,7 +28,9 @@
       <div class="hp-body">
         <div class="hp-head"><span class="hp-tag request">Request</span><span class="muted small">{{ p.maker }} asks</span></div>
         <h2>{{ p.text }}</h2>
-        <div class="hp-actions hp-answer"><span class="muted small">{% if p.answer_count %}{{ p.answer_count }} take{{ '' if p.answer_count == 1 else 's' }} in the feed{% else %}No takes yet: be the first{% endif %}</span>
+        {% if p.takes %}<p class="sec">{{ p.takes|length }} take{{ '' if p.takes|length == 1 else 's' }}</p>
+        <div class="hp-takes">{% for t in p.takes %}<a class="rbtn hp-take" href="/#f-{{ t.id }}">{{ t.title }} <span class="muted small">by {{ t.maker }}</span></a>{% endfor %}</div>{% endif %}
+        <div class="hp-actions hp-answer">{% if not p.takes %}<span class="muted small">No takes yet: be the first</span>{% endif %}
           <a class="rbtn primary hp-get" href="/make?request={{ p.id }}">Answer with your take</a></div>
       </div>
     </article>
@@ -215,6 +217,8 @@
       ends.textContent = `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
     }, 1000);
   }
+  // a request's take: show the whole feed so the take isn't hidden by the Requests chip
+  document.querySelectorAll('.hp-take').forEach(t => t.addEventListener('click', () => document.querySelector('[data-show="all"]').click()));
   const today = document.querySelector('[data-show="today"]'), showToday = document.getElementById('show-today');
   if (showToday) showToday.addEventListener('click', () => { today.click(); list.closest('section').scrollIntoView({behavior: 'smooth'}); });
 

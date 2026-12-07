@@ -70,8 +70,8 @@
       <div class="destinations" role="radiogroup">
         <label class="dest{% if not prompt %} off{% endif %}">
           <input type="radio" name="dest" value="prompt" {% if prompt %}checked{% else %}disabled{% endif %}>
-          <span><strong>Prompt Of The Day</strong>
-            <small>{% if prompt %}{{ prompt }} · {{ time_left }} Left{% else %}No Prompt Today{% endif %}</small></span>
+          <span><strong>{% if prompt %}Today’s prompt: {{ prompt }}{% else %}No Prompt Today{% endif %}</strong>
+            <small>{% if prompt %}Filter of the day · {{ time_left }} Left{% else %}Come back tomorrow{% endif %}</small></span>
         </label>
       </div>
       {% if asked %}<p class="dest answering" id="answering" data-request="{{ asked.id }}"><span><strong>Answering A Request</strong>

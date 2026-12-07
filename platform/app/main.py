@@ -201,8 +201,11 @@ def home(request: Request):
                              "ON s.request = q.id AND s.status = 'ready' WHERE q.created > ? GROUP BY q.id ORDER BY q.id DESC",
                              (C.stamp_ago(2 * 86400),)):
             day = dt.datetime.fromisoformat(r['created']).astimezone(C.TZ).date().isoformat()
+            takes = [dict(id=t['id'], title=t['title'], maker=t['name'] or '?') for t in con.execute(
+                "SELECT s.id, s.title, m.name FROM submissions s LEFT JOIN makers m ON m.id = s.maker "
+                "WHERE s.request = ? AND s.status = 'ready' ORDER BY s.id", (r['id'],))]
             posts.append(dict(kind='request', id=r['id'], text=r['text'], maker=r['name'] or 'someone', answer_count=r['n'],
-                              created=r['created'], is_today=day == today, score=0))
+                              takes=takes, created=r['created'], is_today=day == today, score=0))
         past = []
         for r in con.execute('SELECT day, text FROM prompts WHERE day < ? ORDER BY day DESC LIMIT 3', (today,)):
             board = leaderboard(con, r['day'])
