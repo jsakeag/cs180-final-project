@@ -1,0 +1,7 @@
+{"format": "layerstack-1", "name": "underwater", "layers": [
+  {"type": "blur", "blend": "normal", "opacity": 0.4, "radius": 0.006},
+  {"type": "gradient", "blend": "multiply", "opacity": 0.55, "colors": ["#5fd3e0", "#0b4f7a"], "angle": 90},
+  {"type": "gradient", "blend": "soft_light", "opacity": 0.5, "colors": ["#a8f0ff", "#003b5c"], "angle": 90},
+  {"type": "glow", "blend": "screen", "opacity": 0.35, "radius": 0.04, "threshold": 0.6},
+  {"type": "vignette", "blend": "multiply", "opacity": 0.7, "amount": 0.6, "color": "#002a40"}
+]}

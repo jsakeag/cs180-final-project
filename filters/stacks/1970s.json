@@ -1,0 +1,8 @@
+{"format": "layerstack-1", "name": "1970s", "layers": [
+  {"type": "gradient", "blend": "soft_light", "opacity": 0.6, "colors": ["#e8a14a", "#c8743a"], "angle": 90},
+  {"type": "solid", "blend": "screen", "opacity": 0.12, "color": "#6b3f8a"},
+  {"type": "solid", "blend": "multiply", "opacity": 0.18, "color": "#f2d49b"},
+  {"type": "glow", "blend": "screen", "opacity": 0.2, "radius": 0.02, "threshold": 0.7},
+  {"type": "grain", "blend": "overlay", "opacity": 1.0, "amount": 0.07, "size": 2.0},
+  {"type": "vignette", "blend": "multiply", "opacity": 0.75, "amount": 0.55, "color": "#4a2a10"}
+]}

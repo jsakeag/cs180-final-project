@@ -1,0 +1,7 @@
+{"format": "layerstack-1", "name": "haunted", "layers": [
+  {"type": "mono", "blend": "normal", "opacity": 0.85},
+  {"type": "gradient", "blend": "soft_light", "opacity": 0.6, "colors": ["#3a6b5a", "#1a2440"], "angle": 90},
+  {"type": "glow", "blend": "screen", "opacity": 0.5, "radius": 0.03, "threshold": 0.55},
+  {"type": "grain", "blend": "overlay", "opacity": 1.0, "amount": 0.06, "size": 1.5},
+  {"type": "vignette", "blend": "multiply", "opacity": 1.0, "amount": 0.85}
+]}
