@@ -961,7 +961,8 @@ if (submit) submit.onclick = async () => {
   try {
     const q = new URLSearchParams();
     if (nameInput) q.set('name', name);
-    const asked = document.getElementById('answering')?.dataset.request;   // answering a request from the feed
+    const toRequest = document.querySelector('input[name=dest][value=request]')?.checked;   // "Answer A Request"
+    const asked = toRequest && document.getElementById('request-pick')?.value;
     if (asked) q.set('request', asked);
     const url = '/api/submissions' + (q.size ? `?${q}` : '');
     const r = await fetch(url, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
@@ -981,3 +982,9 @@ if (submit) submit.onclick = async () => {
   }
 };
 
+
+// "Post It To": the request picker shows while "Answer A Request" is picked.
+for (const r of document.querySelectorAll('input[name=dest]')) r.addEventListener('change', () => {
+  const pick = document.getElementById('request-pick');
+  if (pick) pick.hidden = !document.querySelector('input[name=dest][value=request]').checked;
+});

@@ -53,7 +53,6 @@ def studio_moved(rest: str = ''):
 @app.get('/archive', include_in_schema=False)
 @app.get('/credits', include_in_schema=False)
 @app.get('/join', include_in_schema=False)
-@app.get('/login', include_in_schema=False)
 @app.get('/day/{rest:path}', include_in_schema=False)
 @app.get('/vote/{rest:path}', include_in_schema=False)
 def page_removed(rest: str = ''):
@@ -184,33 +183,38 @@ def page(request, template, **ctx):
 def home(request: Request):
     """The landing feed: every filter for today's and yesterday's prompts, today's prompt beside it, past days below."""
     today, yesterday = C.open_days()
+    voter = voter_id(request)
     with db() as con:
         days, posts = [], []
-        for d in (today, yesterday):
+        for d in (today, yesterday):                 # the sidebar's Filter of the Day
             text = prompt_text(con, d)
-            if not text:
-                continue
-            board = leaderboard(con, d, voter_id(request))
-            posts += [dict(c, day=d, is_today=d == today, prompt=text) for c in board]
-            top = board[0] if board and board[0]['score'] > 0 else None
-            days.append(dict(day=d, text=text, top=top, count=len(board), lead=top or (board[0] if board else None),
-                             closes=C.closes_label(d), is_today=d == today))
-        posts.sort(key=lambda p: (p['score'], p['created']), reverse=True)
+            if text:
+                board = leaderboard(con, d, voter)
+                top = board[0] if board and board[0]['score'] > 0 else None
+                days.append(dict(day=d, text=text, top=top, count=len(board), is_today=d == today))
+        # the feed: every filter ever posted (Today / All time is picked in the page)
+        for (d,) in con.execute("SELECT DISTINCT day FROM submissions WHERE status = 'ready' ORDER BY day DESC").fetchall():
+            text = prompt_text(con, d) or ''
+            board = leaderboard(con, d, voter)
+            posts += [dict(c, day=d, is_today=d == today, prompt=text, fotd=i == 0 and c['score'] > 0)
+                      for i, c in enumerate(board)]
         ids = [p['id'] for p in posts]               # your own filters: no vote buttons (the server refuses them)
-        subs = [dict(r) for r in con.execute(f"SELECT id, maker FROM submissions WHERE id IN ({','.join('?' * len(ids))})", ids)]
-        own = _own(con, voter_id(request), subs, maker_cookie(request)) if ids else set()
+        subs = [dict(r) for r in con.execute(f"SELECT id, maker FROM submissions WHERE id IN ({','.join('?' * len(ids))})", ids)] if ids else []
+        own = _own(con, voter, subs, maker_cookie(request)) if ids else set()
         for p in posts:
             p['own'] = p['id'] in own
-        # filter requests from the last two days ("Submit a request"), newest first, after the filters
-        for r in con.execute("SELECT q.id, q.text, q.name, q.created, COUNT(s.id) n FROM requests q LEFT JOIN submissions s "
-                             "ON s.request = q.id AND s.status = 'ready' WHERE q.created > ? GROUP BY q.id ORDER BY q.id DESC",
-                             (C.stamp_ago(2 * 86400),)):
+        # filter requests ("Submit a request"), with their votes and the takes that answer them
+        for r in con.execute("""SELECT q.id, q.text, q.name, q.voter, q.created, COALESCE(SUM(v.value), 0) score,
+                                       COALESCE(MAX(CASE WHEN v.voter = ? THEN v.value END), 0) mine
+                                FROM requests q LEFT JOIN request_votes v ON v.request = q.id GROUP BY q.id""", (voter or '',)).fetchall():
             day = dt.datetime.fromisoformat(r['created']).astimezone(C.TZ).date().isoformat()
             takes = [dict(id=t['id'], title=t['title'], maker=t['name'] or '?') for t in con.execute(
                 "SELECT s.id, s.title, m.name FROM submissions s LEFT JOIN makers m ON m.id = s.maker "
                 "WHERE s.request = ? AND s.status = 'ready' ORDER BY s.id", (r['id'],))]
-            posts.append(dict(kind='request', id=r['id'], text=r['text'], maker=r['name'] or 'someone', answer_count=r['n'],
-                              takes=takes, created=r['created'], is_today=day == today, score=0))
+            posts.append(dict(kind='request', id=r['id'], text=r['text'], maker=r['name'] or 'someone', takes=takes,
+                              score=r['score'], mine=r['mine'], own=bool(voter) and r['voter'] == voter,
+                              created=r['created'], is_today=day == today))
+        posts.sort(key=lambda p: (p['score'], p['created']), reverse=True)
         past = []
         for r in con.execute('SELECT day, text FROM prompts WHERE day < ? ORDER BY day DESC LIMIT 3', (today,)):
             board = leaderboard(con, r['day'])
@@ -224,9 +228,9 @@ def home(request: Request):
         past = [dict(day=None, text=s.replace('_', ' ').title(), top=None, sample=s) for s in samples[:3]]
     now = C.now()
     midnight = dt.datetime.combine(now.date() + dt.timedelta(days=1), dt.time(), tzinfo=C.TZ)
-    return page(request, 'home.html', days=days, posts=posts, past=past,
+    return page(request, 'home.html', days=days, posts=posts, past=past, admin=admin_email(request),
                 fotd=days[0] if days and days[0]['is_today'] else None,
-                ends_in=int((midnight - now).total_seconds()), day_of_year=now.timetuple().tm_yday)
+                ends_in=int((midnight - now).total_seconds()), day_of_year=(now.date() - dt.date(2026, 12, 7)).days + 1)   # day 1: the project began
 
 
 def clean_name(name):
@@ -261,8 +265,9 @@ def make(request: Request):
         me = con.execute('SELECT name FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
         rid = request.query_params.get('request')
         asked = con.execute('SELECT id, text FROM requests WHERE id = ?', (int(rid),)).fetchone() if rid and rid.isdigit() else None
+        open_requests = con.execute('SELECT id, text FROM requests ORDER BY id DESC LIMIT 100').fetchall()
     return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, time_left=C.submit_left_label(),
-                asked=asked)
+                asked=asked, open_requests=open_requests)
 
 
 @app.get('/api/looks')
@@ -318,30 +323,28 @@ def _own(con, voter, subs, maker_id=None):
 
 @app.post('/api/upvote')
 async def upvote(request: Request):
-    """Up (1), down (-1) or clear (0) your vote on a filter, from the feed. One vote per browser per filter, on
-    today's and yesterday's filters, never on your own."""
+    """Up (1), down (-1) or clear (0) your vote on a filter or ({kind: 'request'}) a filter request, from the feed.
+    One vote per browser per post, never on your own."""
     voter = voter_id(request)
     if voter is None:
         raise HTTPException(403, 'no voter cookie: reload the page')
     try:
         v = await request.json()
-        sid, value = int(v['id']), int(v['value'])
-    except (ValueError, KeyError, TypeError):
+        sid, value, kind = int(v['id']), int(v['value']), v.get('kind', 'filter')
+    except (ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(400, 'bad vote')
-    if value not in (-1, 0, 1):
+    if value not in (-1, 0, 1) or kind not in ('filter', 'request'):
         raise HTTPException(400, 'bad vote')
     ip = client_ip(request)
+    if kind == 'request':
+        return vote_request(voter, sid, value, ip)
     with db() as con, C.transaction(con):
         r = con.execute("SELECT * FROM submissions WHERE id = ? AND status = 'ready'", (sid,)).fetchone()
         if r is None:
             raise HTTPException(404, 'no such filter')
-        if r['day'] not in C.open_days():
-            raise HTTPException(409, 'voting on that day is closed')
         if sid in _own(con, voter, [sub_dict(r)], maker_cookie(request)):
             raise HTTPException(403, "you can't vote on your own filter")
-        n_voter, n_ip = con.execute("SELECT SUM(voter = ?), SUM(ip = ?) FROM post_votes WHERE created > ?",
-                                    (voter, ip, C.stamp_ago(3600))).fetchone()
-        if (n_voter or 0) >= C.VOTES_PER_HOUR or (n_ip or 0) >= C.VOTES_PER_HOUR_IP:
+        if _too_many_votes(con, voter, ip):
             raise HTTPException(429, 'that is a lot of votes; take a break')
         if value:
             con.execute('INSERT INTO post_votes (submission, voter, value, ip, created) VALUES (?, ?, ?, ?, ?) '
@@ -351,6 +354,123 @@ async def upvote(request: Request):
             con.execute('DELETE FROM post_votes WHERE submission = ? AND voter = ?', (sid, voter))
         score = con.execute('SELECT COALESCE(SUM(value), 0) FROM post_votes WHERE submission = ?', (sid,)).fetchone()[0]
     return {'id': sid, 'score': score, 'mine': value}
+
+
+def _too_many_votes(con, voter, ip):
+    n = 0
+    for t in ('post_votes', 'request_votes'):
+        a, b = con.execute(f'SELECT SUM(voter = ?), SUM(ip = ?) FROM {t} WHERE created > ?',
+                           (voter, ip, C.stamp_ago(3600))).fetchone()
+        n = max(n, (a or 0) / C.VOTES_PER_HOUR, (b or 0) / C.VOTES_PER_HOUR_IP)
+    return n >= 1
+
+
+def vote_request(voter, rid, value, ip):
+    with db() as con, C.transaction(con):
+        r = con.execute('SELECT voter FROM requests WHERE id = ?', (rid,)).fetchone()
+        if r is None:
+            raise HTTPException(404, 'no such request')
+        if r['voter'] and r['voter'] == voter:
+            raise HTTPException(403, "you can't vote on your own request")
+        if _too_many_votes(con, voter, ip):
+            raise HTTPException(429, 'that is a lot of votes; take a break')
+        if value:
+            con.execute('INSERT INTO request_votes (request, voter, value, ip, created) VALUES (?, ?, ?, ?, ?) '
+                        'ON CONFLICT(request, voter) DO UPDATE SET value = excluded.value, created = excluded.created',
+                        (rid, voter, value, ip, C.stamp()))
+        else:
+            con.execute('DELETE FROM request_votes WHERE request = ? AND voter = ?', (rid, voter))
+        score = con.execute('SELECT COALESCE(SUM(value), 0) FROM request_votes WHERE request = ?', (rid,)).fetchone()[0]
+    return {'id': rid, 'score': score, 'mine': value}
+
+
+# --------------------------------------------------------------------------
+# Admins: Google sign-in (/admin) and deleting posts and requests
+# --------------------------------------------------------------------------
+def admin_email(request):
+    """The signed-in admin's email from the 'admin' cookie, or None."""
+    v, _, sig = request.cookies.get('admin', '').rpartition('.')
+    return v if v and hmac.compare_digest(sig, _sign('admin:' + v)) and v in C.ADMIN_EMAILS else None
+
+
+def _site(request):
+    return f"{'https' if C.SECURE else request.url.scheme}://{request.url.netloc}"
+
+
+@app.get('/admin', response_class=HTMLResponse)
+def admin_page(request: Request):
+    return page(request, 'admin.html', admin=admin_email(request), ready=bool(C.GOOGLE_CLIENT_ID and C.GOOGLE_CLIENT_SECRET),
+                error=request.query_params.get('error'))
+
+
+@app.get('/admin/login', include_in_schema=False)
+def admin_login(request: Request):
+    if not (C.GOOGLE_CLIENT_ID and C.GOOGLE_CLIENT_SECRET):
+        return RedirectResponse('/admin?error=setup', status_code=303)
+    import urllib.parse
+    state = secrets.token_urlsafe(16)
+    q = urllib.parse.urlencode(dict(client_id=C.GOOGLE_CLIENT_ID, redirect_uri=_site(request) + '/admin/google',
+                                    response_type='code', scope='openid email', state=state, prompt='select_account'))
+    r = RedirectResponse('https://accounts.google.com/o/oauth2/v2/auth?' + q, status_code=303)
+    r.set_cookie('admin_state', state, max_age=600, httponly=True, samesite='lax', secure=C.SECURE)
+    return r
+
+
+@app.get('/admin/google', include_in_schema=False)
+def admin_google(request: Request):
+    """Google sends the admin back here: trade the code for their verified email (straight from Google over TLS)."""
+    import urllib.parse, urllib.request
+    code, state = request.query_params.get('code'), request.query_params.get('state', '')
+    if not code or not state or not hmac.compare_digest(state, request.cookies.get('admin_state', '')):
+        return RedirectResponse('/admin?error=failed', status_code=303)
+    body = urllib.parse.urlencode(dict(code=code, client_id=C.GOOGLE_CLIENT_ID, client_secret=C.GOOGLE_CLIENT_SECRET,
+                                       redirect_uri=_site(request) + '/admin/google', grant_type='authorization_code')).encode()
+    try:
+        with urllib.request.urlopen('https://oauth2.googleapis.com/token', body, timeout=10) as resp:
+            id_token = json.load(resp)['id_token']
+        payload = id_token.split('.')[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+    except Exception:
+        return RedirectResponse('/admin?error=failed', status_code=303)
+    email = (claims.get('email') or '').lower()
+    if claims.get('aud') != C.GOOGLE_CLIENT_ID or not claims.get('email_verified') or email not in C.ADMIN_EMAILS:
+        return RedirectResponse('/admin?error=notadmin', status_code=303)
+    r = RedirectResponse('/', status_code=303)
+    r.set_cookie('admin', f'{email}.{_sign("admin:" + email)}', max_age=30 * 86400, httponly=True,
+                 samesite='lax', secure=C.SECURE)
+    r.delete_cookie('admin_state')
+    return r
+
+
+@app.post('/admin/logout', include_in_schema=False)
+def admin_logout():
+    r = RedirectResponse('/admin', status_code=303)
+    r.delete_cookie('admin')
+    return r
+
+
+@app.post('/api/admin/delete')
+async def admin_delete(request: Request):
+    """Delete a filter (hidden: status 'deleted', its files kept) or a request (removed), for admins."""
+    if not admin_email(request):
+        raise HTTPException(403, 'admins only: sign in at /admin')
+    try:
+        v = await request.json()
+        kind, i = v['kind'], int(v['id'])
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(400, 'bad request')
+    with db() as con, C.transaction(con):
+        if kind == 'filter':
+            n = con.execute("UPDATE submissions SET status = 'deleted' WHERE id = ?", (i,)).rowcount
+        elif kind == 'request':
+            con.execute('DELETE FROM request_votes WHERE request = ?', (i,))
+            con.execute('UPDATE submissions SET request = NULL WHERE request = ?', (i,))
+            n = con.execute('DELETE FROM requests WHERE id = ?', (i,)).rowcount
+        else:
+            raise HTTPException(400, 'bad request')
+    if not n:
+        raise HTTPException(404, 'not found')
+    return {'deleted': kind, 'id': i}
 
 
 # --------------------------------------------------------------------------

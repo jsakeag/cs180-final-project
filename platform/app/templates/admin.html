@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Admin · Sobel{% endblock %}
+{% block main %}
+<section class="win hp-admin" style="max-width: 30rem; margin: 3rem auto;">
+  <div class="win-bar"><span class="win-box" aria-hidden="true"></span><span class="win-title">Admin sign in</span><span class="win-box" aria-hidden="true"></span></div>
+  <div class="win-body">
+    {% if admin %}
+      <p>Signed in as <strong>{{ admin }}</strong>. Every post and request in the feed has a <strong>Delete</strong> button for you.</p>
+      <div class="hp-req-btns"><a class="rbtn primary" href="/">Go to the feed</a>
+        <form method="post" action="/admin/logout"><button class="rbtn">Sign out</button></form></div>
+    {% else %}
+      <p>Admins sign in with their Google account to delete posts and requests.</p>
+      {% if error == 'notadmin' %}<p class="hp-req-status">That Google account isn’t an admin.</p>
+      {% elif error == 'failed' %}<p class="hp-req-status">Google sign-in didn’t finish. Try again.</p>
+      {% elif error == 'setup' or not ready %}<p class="hp-req-status">Google sign-in isn’t set up on this server yet.</p>{% endif %}
+      <a class="rbtn primary" href="/admin/login">Sign in with Google</a>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

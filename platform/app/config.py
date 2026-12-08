@@ -28,6 +28,13 @@ VOTES_PER_HOUR_IP = 600
 REQUESTS_PER_HOUR_IP = 10       # filter requests from one address per hour
 REQUEST_MAX = 280               # characters in a filter request
 
+# Admins sign in with Google (/admin) and can delete any post or request. The OAuth client comes from the
+# environment (/etc/filters.env on the server); its redirect URI is <SITE>/admin/google.
+ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get(
+    'FILTERS_ADMINS', 'riya_sehgal@berkeley.edu,kgnaromin@berkeley.edu').split(',') if e.strip()}
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '')
+GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '')
+
 
 def now():
     return dt.datetime.now(TZ)

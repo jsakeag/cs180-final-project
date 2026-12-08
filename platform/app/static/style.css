@@ -550,3 +550,8 @@ a.hp-tag { text-decoration: none; }
 .hp-vote-msg { position: absolute; left: 100%; top: 0; z-index: 3; width: max-content; max-width: 22ch; margin-left: .4rem;
   padding: .3rem .5rem; background: #1b1a19; color: #fff; font-size: .78rem; border-radius: 3px; }
 .hp-vote:disabled { opacity: .35; cursor: not-allowed; }
+.hp-sort { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; }
+.hp-sort select { padding: .1rem .4rem; font: inherit; }
+.hp-tag.fotd { background: #ffd34d; color: #1b1a19; }
+.hp-del { margin-left: auto; color: #c8372d; }
+#request-pick { display: block; width: 100%; margin: .4rem 0 .2rem; padding: .3rem .4rem; font: inherit; text-align: left; }

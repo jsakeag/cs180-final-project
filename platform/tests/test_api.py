@@ -75,7 +75,7 @@ def test_pages(env):
 def test_old_pages_are_gone(env):
     """The site is the feed, the editor and voting: the old pages redirect, and nothing links to them."""
     client, C, M = env
-    for path in ['/archive', '/credits', '/join', '/login', f'/day/{TODAY}', '/day/2026-11-01']:
+    for path in ['/archive', '/credits', '/join', f'/day/{TODAY}', '/day/2026-11-01']:
         r = client.get(path, follow_redirects=False)
         assert r.status_code == 301 and r.headers['location'] == '/', path
     r = client.get('/f/12', follow_redirects=False)
@@ -420,7 +420,7 @@ def test_feed_votes(env):
     assert page.index(f'id="f-{ids[0]}"') < page.index(f'id="f-{ids[1]}"') < page.index(f'id="f-{ids[2]}"')   # by score
     assert vote(ids[0], 2).status_code == 400 and vote(999, 1).status_code == 404
     old = seed(C, 1, day='2026-11-01')
-    assert vote(old[0], 1).status_code == 409                                   # closed day
+    assert vote(old[0], 1).status_code == 200                                   # every day stays open for votes
 
 
 def test_no_votes_on_your_own(env):
@@ -437,8 +437,42 @@ def test_answering_a_request(env):
     rid = client.post('/api/requests', json={'text': 'Flash on, 2003 point-and-shoot'}).json()['id']
     page = client.get('/').text
     assert f'id="r-{rid}"' in page and f'/make?request={rid}' in page and 'No takes yet' in page
-    assert 'Answering A Request' in client.get(f'/make?request={rid}').text
+    mk = client.get(f'/make?request={rid}').text
+    assert 'Answer A Request' in mk and f'<option value="{rid}" selected>' in mk
     assert client.post('/api/submissions', params={'request': 999}, content=bundle_json('X')).status_code == 404
     sid = client.post('/api/submissions', params={'request': rid}, content=bundle_json('Flashy')).json()['id']
     page = client.get('/').text
     assert f'href="#r-{rid}"' in page and f'class="rbtn hp-take" href="/#f-{sid}"' in page and f'id="f-{sid}"' in page
+
+
+def test_request_votes(env):
+    client, C, M = env
+    rid = client.post('/api/requests', json={'text': 'Underwater disco'}).json()['id']
+    vote = lambda v: client.post('/api/upvote', json={'id': rid, 'kind': 'request', 'value': v})
+    assert vote(1).status_code == 403                                           # your own request
+    other = type(client)(M.app)
+    other.get('/')
+    r = other.post('/api/upvote', json={'id': rid, 'kind': 'request', 'value': 1})
+    assert r.status_code == 200 and r.json()['score'] == 1
+    assert other.post('/api/upvote', json={'id': rid, 'kind': 'request', 'value': -1}).json()['score'] == -1
+
+
+def test_admin_delete(env):
+    client, C, M = env
+    join(client, 'Ada')
+    sid = client.post('/api/submissions', content=bundle_json('Gone')).json()['id']
+    rid = client.post('/api/requests', json={'text': 'Something spooky'}).json()['id']
+    assert client.post('/api/admin/delete', json={'kind': 'filter', 'id': sid}).status_code == 403
+    assert 'class="rbtn hp-del"' not in client.get('/').text
+    assert client.get('/admin').status_code == 200 and 'Sign in with Google' in client.get('/admin').text
+    email = 'kgnaromin@berkeley.edu'
+    client.cookies.set('admin', f'{email}.{M._sign("admin:" + email)}')
+    client.cookies.set('admin', 'riya_sehgal@berkeley.edu.forged')              # a forged cookie is ignored
+    assert client.post('/api/admin/delete', json={'kind': 'filter', 'id': sid}).status_code == 403
+    client.cookies.set('admin', f'{email}.{M._sign("admin:" + email)}')
+    assert 'class="rbtn hp-del"' in client.get('/').text
+    assert client.post('/api/admin/delete', json={'kind': 'filter', 'id': sid}).status_code == 200
+    assert client.post('/api/admin/delete', json={'kind': 'request', 'id': rid}).status_code == 200
+    page = client.get('/').text
+    assert f'id="f-{sid}"' not in page and f'id="r-{rid}"' not in page
+    assert client.get(f'/api/filters/{sid}/bundle').status_code == 404

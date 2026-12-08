@@ -73,3 +73,12 @@ CREATE TABLE IF NOT EXISTS post_votes (      -- up / down votes on the feed (one
     PRIMARY KEY (submission, voter)
 );
 CREATE INDEX IF NOT EXISTS post_votes_time ON post_votes(created);
+
+CREATE TABLE IF NOT EXISTS request_votes (   -- up / down votes on filter requests in the feed
+    request     INTEGER NOT NULL REFERENCES requests(id),
+    voter       TEXT NOT NULL,
+    value       INTEGER NOT NULL,             -- 1 or -1
+    ip          TEXT NOT NULL DEFAULT '',
+    created     TEXT NOT NULL,
+    PRIMARY KEY (request, voter)
+);

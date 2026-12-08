@@ -2,41 +2,46 @@
 {% block main %}
 <div class="hp-cols">
 <section class="win hp-feed" aria-label="Filters">
-  <div class="win-bar"><span class="win-box" aria-hidden="true"></span><span class="win-title">The Feed</span><span class="win-box" aria-hidden="true"></span></div>
   <div class="win-status hp-tools">
-    <div class="seg" role="group" aria-label="Sort filters">
-      <button type="button" class="on" data-sort="top" aria-pressed="true">Top</button>
-      <button type="button" data-sort="new" aria-pressed="false">New</button>
-    </div>
-    <div class="seg" role="group" aria-label="Show filters from">
+    <label class="hp-sort">Sort by <select id="hp-sort" class="rbtn">
+      <option value="top">Top</option><option value="new">New</option></select></label>
+    <div class="seg" role="group" aria-label="Show">
       <button type="button" class="on" data-show="all" aria-pressed="true">All</button>
-      <button type="button" data-show="today" aria-pressed="false">Today</button>
-      <button type="button" data-show="yesterday" aria-pressed="false">Yesterday</button>
-      <button type="button" data-show="request" aria-pressed="false">Requests</button>
+      <button type="button" data-show="original" aria-pressed="false" title="Filters not made for a request">Original</button>
+      <button type="button" data-show="request" aria-pressed="false" title="Requests and the filters that answer them">Request</button>
+      <button type="button" data-show="fotd" aria-pressed="false" title="Each day’s top filter">FOTD</button>
+    </div>
+    <div class="seg" role="group" aria-label="Time range">
+      <button type="button" data-when="today" aria-pressed="false">Today</button>
+      <button type="button" class="on" data-when="all" aria-pressed="true">All time</button>
     </div>
     <span class="spacer"></span>
-    <span id="hp-count">{{ posts|length }} post{{ '' if posts|length == 1 else 's' }}</span>
   </div>
 
   <div class="hp-flash" id="hp-flash" role="status" hidden></div>
   <div class="hp-posts" id="hp-posts">
   {% for p in posts %}
   {% if p.kind == 'request' %}
-    <article class="hp-post hp-request" id="r-{{ p.id }}" data-day="{{ 'today' if p.is_today else 'yesterday' }}" data-kind="request"
+    <article class="hp-post hp-request" id="r-{{ p.id }}" data-id="{{ p.id }}" data-today="{{ 1 if p.is_today else 0 }}" data-kind="request"
              data-order="{{ loop.index }}" data-created="{{ p.created }}">
-      <div class="hp-score"><span class="hp-req-mark" aria-hidden="true">?</span></div>
+      <div class="hp-score">
+        <button type="button" class="hp-vote up" data-v="1"{% if p.own %} disabled title="You can’t vote on your own request"{% endif %} aria-label="Upvote" aria-pressed="{{ 'true' if p.mine == 1 else 'false' }}">▲</button>
+        <span class="hp-points" title="Upvotes minus downvotes">{{ p.score }}</span>
+        <button type="button" class="hp-vote down" data-v="-1"{% if p.own %} disabled title="You can’t vote on your own request"{% endif %} aria-label="Downvote" aria-pressed="{{ 'true' if p.mine == -1 else 'false' }}">▼</button>
+      </div>
       <div class="hp-body">
         <div class="hp-head"><span class="hp-tag request">Request</span><span class="muted small">{{ p.maker }} asks</span></div>
         <h2>{{ p.text }}</h2>
         {% if p.takes %}<p class="sec">{{ p.takes|length }} take{{ '' if p.takes|length == 1 else 's' }}</p>
         <div class="hp-takes">{% for t in p.takes %}<a class="rbtn hp-take" href="/#f-{{ t.id }}">{{ t.title }} <span class="muted small">by {{ t.maker }}</span></a>{% endfor %}</div>{% endif %}
         <div class="hp-actions hp-answer">{% if not p.takes %}<span class="muted small">No takes yet: be the first</span>{% endif %}
-          <a class="rbtn primary hp-get" href="/make?request={{ p.id }}">Answer with your take</a></div>
+          <a class="rbtn primary hp-get" href="/make?request={{ p.id }}">Answer with your take</a>
+          {% if admin %}<button type="button" class="rbtn hp-del" data-kind="request" data-id="{{ p.id }}" title="Delete (admin)">Delete</button>{% endif %}</div>
       </div>
     </article>
   {% else %}
-    <article class="hp-post" id="f-{{ p.id }}" data-kind="filter" data-id="{{ p.id }}" data-day="{{ 'today' if p.is_today else 'yesterday' }}" data-order="{{ loop.index }}"
-             data-created="{{ p.created }}">
+    <article class="hp-post" id="f-{{ p.id }}" data-kind="filter" data-id="{{ p.id }}" data-today="{{ 1 if p.is_today else 0 }}" data-order="{{ loop.index }}"
+             data-created="{{ p.created }}" data-answers="{{ 1 if p.answers_text else 0 }}" data-fotd="{{ 1 if p.fotd else 0 }}">
       <div class="hp-score">
         <button type="button" class="hp-vote up" data-v="1"{% if p.own %} disabled title="You can’t vote on your own filter"{% endif %} aria-label="Upvote" aria-pressed="{{ 'true' if p.mine == 1 else 'false' }}">▲</button>
         <span class="hp-points" title="Upvotes minus downvotes">{{ p.score }}</span>
@@ -44,8 +49,8 @@
       </div>
       <div class="hp-body">
         <div class="hp-head">
-          <span class="hp-tag {{ 'today' if p.is_today else 'yesterday' }}">{{ 'Today' if p.is_today else 'Yesterday' }}</span>
-          {% for part in p.parts %}<span class="hp-tag">{{ part }}</span>{% endfor %}
+          {% if p.is_today %}<span class="hp-tag today">Today</span>{% endif %}
+          {% if p.fotd %}<span class="hp-tag fotd" title="The top filter for “{{ p.prompt }}”">FOTD</span>{% endif %}
           <span class="muted small">{{ p.maker }} · “{{ p.prompt }}”</span>
           {% if p.answers_text %}<a class="hp-tag request" href="#r-{{ p.answers }}" title="{{ p.answers_text }}">Answers a request</a>{% endif %}
         </div>
@@ -66,12 +71,11 @@
               <label class="rbtn hp-up" title="Pick a photo and see it with this filter">Upload photo<input type="file" accept="image/*" hidden></label>
             </div>
           </div>
-          <div class="win-status"><span class="hp-src">Off</span><span class="spacer"></span>
-            <span>Rank {{ p.rank }}</span></div>
         </div>
         <div class="hp-actions">
           <button type="button" class="rbtn hp-share" data-url="/#f-{{ p.id }}">Share</button>
           <a class="rbtn primary hp-get" href="/make?try={{ p.id }}">Open in editor</a>
+          {% if admin %}<button type="button" class="rbtn hp-del" data-kind="filter" data-id="{{ p.id }}" title="Delete (admin)">Delete</button>{% endif %}
         </div>
       </div>
     </article>
@@ -89,13 +93,13 @@
   </div>
   <section class="win" aria-label="Filter of the Day">
     <div class="win-bar"><span class="win-box" aria-hidden="true"></span><span class="win-title">Filter of the Day</span><span class="win-box" aria-hidden="true"></span></div>
-    <div class="win-status"><span class="hp-ellipsis">{% if fotd and fotd.top %}#1 {{ fotd.top.title }}{% elif fotd and fotd.lead %}New: {{ fotd.lead.title }}{% else %}No filters yet{% endif %}</span>
+    <div class="win-status"><span class="hp-ellipsis">{% if fotd and fotd.top %}#1 {{ fotd.top.title }}{% elif fotd %}{{ fotd.count }} filter{{ '' if fotd.count == 1 else 's' }} so far{% else %}No prompt today{% endif %}</span>
       <span class="spacer"></span><span>Day {{ day_of_year }}</span></div>
     <div class="win-body hp-fotd">
       <p class="hp-fotd-title"><strong>{{ fotd.text if fotd else 'No prompt today' }}</strong>
         {% if fotd %}<span class="hp-live" aria-hidden="true"></span><span class="muted small">LIVE</span>{% endif %}</p>
-      <p>{% if fotd %}Make a filter for today’s prompt and post it before midnight (Pacific). Vote with ▲ ▼ on each filter, through tomorrow.
-        {% else %}There’s no prompt today. Yesterday’s filters are still open for votes.{% endif %}</p>
+      <p>{% if fotd %}Make a filter for today’s prompt and post it before midnight (Pacific). Vote with ▲ ▼ on each filter.
+        {% else %}There’s no prompt today.{% endif %}</p>
       {% if fotd %}<p class="hp-fotd-meta"><span>{{ fotd.count }} entr{{ 'y' if fotd.count == 1 else 'ies' }}</span>
         <span>Ends in <span id="hp-ends" data-secs="{{ ends_in }}">{{ '%d:%02d:%02d' % (ends_in // 3600, ends_in % 3600 // 60, ends_in % 60) }}</span></span></p>
       <div class="hp-fotd-btns">
@@ -103,7 +107,7 @@
         <a href="/make" class="rbtn">Post a take</a>
       </div>{% endif %}
       {% if past %}
-      <p class="sec">{% if past[0].day %}Past days · winners{% else %}Sample filters{% endif %}</p>
+      <p class="sec">{% if past[0].day %}Past days · most upvoted{% else %}Sample filters{% endif %}</p>
       <div class="hp-past">
         {% for d in past %}
         <figure title="{{ d.text }}{% if d.top %}: #1 {{ d.top.title }} by {{ d.top.maker }}{% elif d.sample and d.day %}: no winner, so a sample filter ({{ d.sample }}){% endif %}">
@@ -148,14 +152,20 @@
 <script>
 (() => {
   const list = document.getElementById('hp-posts'), empty = document.getElementById('hp-empty');
-  const posts = [...list.querySelectorAll('.hp-post')], count = document.getElementById('hp-count');
-  let sort = 'top', show = 'all';
+  const posts = [...list.querySelectorAll('.hp-post')], count = {set textContent(_) {}};   // (no post count shown)
+  let sort = 'top', show = 'all', when = 'all';
+  const shows = {
+    all: () => true,
+    original: p => p.dataset.kind === 'filter' && p.dataset.answers === '0',
+    request: p => p.dataset.kind === 'request' || p.dataset.answers === '1',
+    fotd: p => p.dataset.fotd === '1',
+  };
   function render() {
     const by = sort === 'new' ? (a, b) => b.dataset.created.localeCompare(a.dataset.created)
                               : (a, b) => a.dataset.order - b.dataset.order;
     let n = 0;
     for (const p of posts.sort(by)) {
-      p.hidden = show === 'request' ? p.dataset.kind !== 'request' : show !== 'all' && p.dataset.day !== show;
+      p.hidden = !shows[show](p) || (when === 'today' && p.dataset.today !== '1');
       n += !p.hidden;
       list.insertBefore(p, empty);
     }
@@ -169,15 +179,16 @@
       set(b.dataset[attr]); render();
     }));
   }
-  group('[data-sort]', 'sort', v => sort = v);
+  document.getElementById('hp-sort').addEventListener('change', e => { sort = e.target.value; render(); });
   group('[data-show]', 'show', v => show = v);
+  group('[data-when]', 'when', v => when = v);
 
   list.addEventListener('click', e => {
     const vote = e.target.closest('.hp-vote');
     if (vote) {
       const post = vote.closest('.hp-post'), was = vote.getAttribute('aria-pressed') === 'true';
       fetch('/api/upvote', {method: 'POST', headers: {'content-type': 'application/json'},
-                            body: JSON.stringify({id: Number(post.dataset.id), value: was ? 0 : Number(vote.dataset.v)})})
+                            body: JSON.stringify({id: Number(post.dataset.id), kind: post.dataset.kind, value: was ? 0 : Number(vote.dataset.v)})})
         .then(async r => {
           const body = await r.json().catch(() => ({}));
           if (!r.ok) {                                 // say why, where you clicked
@@ -192,6 +203,13 @@
           post.querySelector('.hp-points').textContent = body.score;
           post.querySelectorAll('.hp-vote').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.v) === body.mine));
         });
+    }
+    const del = e.target.closest('.hp-del');
+    if (del && confirm('Delete this ' + del.dataset.kind + ' for everyone?')) {
+      fetch('/api/admin/delete', {method: 'POST', headers: {'content-type': 'application/json'},
+                                  body: JSON.stringify({kind: del.dataset.kind, id: Number(del.dataset.id)})})
+        .then(r => r.ok ? (posts.splice(posts.indexOf(del.closest('.hp-post')), 1), del.closest('.hp-post').remove(), render())
+                        : r.json().then(b => alert(b.detail || 'Delete failed'), () => alert('Delete failed')));
     }
     const share = e.target.closest('.hp-share');
     if (share) {
@@ -225,8 +243,8 @@
     }, 1000);
   }
   // a request's take: show the whole feed so the take isn't hidden by the Requests chip
-  document.querySelectorAll('.hp-take').forEach(t => t.addEventListener('click', () => document.querySelector('[data-show="all"]').click()));
-  const today = document.querySelector('[data-show="today"]'), showToday = document.getElementById('show-today');
+  document.querySelectorAll('.hp-take').forEach(t => t.addEventListener('click', () => { document.querySelector('[data-show="all"]').click(); document.querySelector('[data-when="all"]').click(); }));
+  const today = document.querySelector('[data-when="today"]'), showToday = document.getElementById('show-today');
   if (showToday) showToday.addEventListener('click', () => { today.click(); list.closest('section').scrollIntoView({behavior: 'smooth'}); });
 
   const dlg = document.getElementById('req-dialog'), form = document.getElementById('req-form'), done = document.getElementById('req-done');
@@ -275,7 +293,7 @@ for (const pic of document.querySelectorAll('.hp-pic')) {
   const view = live.add(pic.querySelector('canvas'), pic.dataset.filter);
   view.cam = false;
   const flip = pic.querySelector('.hp-flip'), corner = pic.querySelector('.hp-try');
-  const src = pic.closest('.hp-shot').querySelector('.hp-src');
+  const src = {set textContent(t) { pic.title = t === 'Off' ? '' : t; }};   // what it's drawn on, as a tooltip
   view.onFail = () => {
     pic.classList.add('failed');
     pic.querySelector('.hp-off').replaceChildren(Object.assign(document.createElement('p'), {textContent: 'This filter couldn’t be loaded.'}));
