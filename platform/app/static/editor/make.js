@@ -34,6 +34,7 @@ const LAYER_ICON = {paint: ['face', 'paint'], glow: ['spark', 'glow'], blur: ['s
   grain: ['spark', 'grain'], vignette: ['spark', 'vignette'], solid: ['spark', 'wash'], gradient: ['spark', 'wash'],
   image: ['image', 'texture']};
 const MAX_LAYERS = 12;
+const MAX_SHAPES = 6;             // face shapes
 const MASK_REGIONS = {face: 'Whole Face', skin: 'Skin', lips: 'Lips', mouth: 'Mouth (Opening)', eyes: 'Eyes',
   left_eye: 'Left Eye', right_eye: 'Right Eye', irises: 'Irises', brows: 'Eyebrows', nose: 'Nose',
   background: 'Background (Not The Face)'};
@@ -47,10 +48,35 @@ let renderer;
 try { renderer = new StackRenderer(canvas); }
 catch (e) { status.textContent = `This browser can't run the editor: ${e.message}`; throw e; }
 
-const state = {title: '', layers: [], lens: null,
-               lensOn: false,      // the Face · Shape layer is in the list
-               lensHidden: false,  // ...with its eye off
-               lensAmount: 100};   // % of the preset's moves
+// Face shapes: any number of Face · Shape layers (state.shapes). The shape card edits one of them, the active one:
+// state.lens / lensHidden / lensAmount are that shape's, and lensOn says it's in the list. Shapes add up (their
+// moves are summed), so the posted filter carries them combined as one lens (mergedLens) and nothing else changes.
+const blankShape = () => ({lens: newLens('none'), hidden: false, amount: 100});
+const state = {title: '', layers: [], shapes: [], active: null};
+Object.defineProperties(state, {
+  lens: {get: () => state.active?.lens ?? null, set: v => { (state.active ||= blankShape()).lens = v; }},
+  lensHidden: {get: () => !!state.active?.hidden, set: v => { (state.active ||= blankShape()).hidden = v; }},
+  lensAmount: {get: () => state.active?.amount ?? 100, set: v => { (state.active ||= blankShape()).amount = v; }},
+  lensOn: {get: () => state.shapes.includes(state.active), set: on => {
+    const a = state.active ||= blankShape();
+    if (on && !state.shapes.includes(a)) state.shapes.push(a);
+    if (!on && state.shapes.includes(a)) {
+      state.shapes.splice(state.shapes.indexOf(a), 1);
+      state.active = state.shapes.at(-1) || blankShape();
+    }
+  }},
+});
+// Every visible shape, summed into one lens (lens.js adds up its ops' moves, so this is exact).
+function mergedLens() {
+  const on = state.shapes.filter(x => !x.hidden && !isIdentity(x.lens));
+  if (!on.length) return null;
+  if (on.length === 1) return on[0].lens;
+  const L = newLens('none');
+  L.name = 'combined';
+  L.ops = on.flatMap(x => x.lens.ops);
+  for (const x of on) x.lens.offsets.forEach((v, i) => { L.offsets[i] += v; });
+  return L;
+}
 let openCard = 'image';          // the expanded layer card: 'image', 'lens' or an effect layer
 let photoShown = false;          // a photo from the device is on screen (not the webcam)
 let before = false, queued = false;
@@ -63,7 +89,7 @@ const lensUndo = [];
 const PICK_PX = 18;              // screen pixels: how close a press must be to a mesh point
 
 function frameOnce() {
-  shown = renderer.render(state.layers, {before, face, lens: state.lensHidden ? null : state.lens, seed: camera ? frame : 1});
+  shown = renderer.render(state.layers, {before, face, lens: mergedLens(), seed: camera ? frame : 1});
   drawOverlay();
 }
 function draw() {
@@ -178,13 +204,13 @@ function updateImageCard() {
 }
 // "Reset all" is greyed out when there's nothing to reset: no layers, no face shape and a plain Image layer.
 function updateReset() {
-  $('#reset-all').disabled = !state.layers.length && !state.lensOn && colourPanel.neutral && !colourPanel.match;
+  $('#reset-all').disabled = !state.layers.length && !state.shapes.length && colourPanel.neutral && !colourPanel.match;
 }
 function eye(b, on) { b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); }
 // "5 layers · 4 face" on the preview: the Image layer, the face shape and the effect layers; face = on the face.
 function updateCount() {
-  const n = 1 + (state.lensOn ? 1 : 0) + state.layers.length;
-  const onFace = (state.lensOn ? 1 : 0) + state.layers.filter(L => L.type === 'paint' ||
+  const n = 1 + state.shapes.length + state.layers.length;
+  const onFace = state.shapes.length + state.layers.filter(L => L.type === 'paint' ||
     (L.mask && !L.mask.invert && !L.mask.face.includes('background'))).length;
   $('#layer-count').textContent = `${n} Layer${n === 1 ? '' : 's'}` + (onFace ? ` · ${onFace} Face` : '');
 }
@@ -299,8 +325,8 @@ $('#lens-eye').onclick = e => { e.stopPropagation(); state.lensHidden = !state.l
 $('#lens-remove').onclick = e => {
   e.stopPropagation();
   lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
-  state.lens = newLens('none'); state.lensOn = false; state.lensHidden = false; state.lensAmount = 100;
-  editing = false; if (openCard === 'lens') openCard = 'image';
+  state.lensOn = false;                            // drops this shape; the card shows the next one, if any
+  editing = false; if (openCard === 'lens' && !state.shapes.length) openCard = 'image';
   changed(); updateLensUI(); updateCards();
 };
 $('#image-eye').onclick = e => { e.stopPropagation(); colourPanel.setHidden(!colourPanel.hidden); updateImageCard(); };
@@ -325,7 +351,8 @@ document.querySelectorAll('#mesh-tool button').forEach(b => b.onclick = () => {
 $('#brush').oninput = e => { brush = parseFloat(e.target.value); $('#brush-out').value = brush.toFixed(2); fill(e.target); drawOverlay(); };
 
 function updateLensUI() {
-  if (!state.lens) return;
+  if (!mesh()) return;
+  state.active ||= blankShape();
   // The hand tools are live while the Face · Shape card is in the list and open (and no face paint is in progress).
   editing = state.lensOn && openCard === 'lens' && !painting;
   if (!isIdentity(state.lens)) state.lensOn = true;
@@ -334,6 +361,15 @@ function updateLensUI() {
   $('#lens-name').textContent = (state.lens.name === 'none' ? (edited ? 'Your Own Shape' : 'Pick A Shape')
     : (PRESET_LABELS[state.lens.name] || 'Custom') + (edited ? ' · edited' : '')) + (preset ? ` · ${state.lensAmount}%` : '');
   $('#lens-layer').hidden = !state.lensOn;
+  const tabs = $('#shape-tabs');                    // one tab per face shape, when there's more than one
+  tabs.hidden = state.shapes.length < 2;
+  tabs.replaceChildren(...state.shapes.map((x, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = `Shape ${i + 1}` + (x.hidden ? ' (hidden)' : '');
+    b.classList.toggle('on', x === state.active); b.setAttribute('aria-pressed', x === state.active);
+    b.onclick = e => { e.stopPropagation(); state.active = x; lensUndo.length = 0; openCard = 'lens'; updateLensUI(); updateCards(); };
+    return b;
+  }));
   eye($('#lens-eye'), !state.lensHidden);
   $('#lens-amount').value = state.lensAmount; $('#lens-amount').disabled = !preset; fill($('#lens-amount'));
   $('#lens-amount-out').value = `${state.lensAmount}%`;
@@ -702,7 +738,7 @@ function rebuild() {
   list.replaceChildren(...state.layers.map((L, i) => card(L, i)).reverse());   // top layer first, as in Photoshop
   const full = state.layers.length >= MAX_LAYERS;
   for (const o of document.querySelectorAll('#add-face option, #add-effect option')) {
-    if (o.value === 'lens') o.disabled = state.lensOn;
+    if (o.value === 'lens') o.disabled = state.shapes.length >= MAX_SHAPES;
     else if (TYPES[o.value]) o.disabled = full;
   }
   updateReset();
@@ -718,6 +754,7 @@ function addLayer(e) {
   e.target.value = '';
   if (!v) return;
   if (v === 'lens') {
+    if (state.lensOn) { state.active = blankShape(); lensUndo.length = 0; }   // another face shape, on top of the others
     state.lensOn = true; state.lensHidden = false; openCard = 'lens';
     updateLensUI(); updateCards(); saveDraft(); commit();   // its own undo step, before a shape is picked
     $('#lens-layer').scrollIntoView({block: 'nearest', behavior: 'smooth'});
@@ -738,7 +775,7 @@ $('#reset-all').onclick = () => {
   commit();                                        // what's on screen now is the step Undo goes back to
   setPainting(null); editing = false;
   state.layers = [];
-  state.lens = newLens('none'); state.lensOn = false; state.lensHidden = false; state.lensAmount = 100;
+  state.shapes = []; state.active = null;
   colourPanel.fromJSON(null);
   openCard = 'image';
   updateLensUI(); updateImageCard(); colourPanel.update();
@@ -802,8 +839,8 @@ const hist = {list: [], i: -1, timer: null, restoring: false};
 const HIST_MAX = 60;
 function snapshot() {
   return JSON.stringify({title: state.title, layers: state.layers.map(clean(true)),
-                         lens: state.lens ? lensJSON(state.lens) : null, colour: colourPanel.toJSON(),
-                         lensOn: state.lensOn, lensHidden: state.lensHidden, lensAmount: state.lensAmount});
+                         shapes: state.shapes.map(x => ({lens: lensJSON(x.lens), hidden: x.hidden, amount: x.amount})),
+                         active: state.shapes.indexOf(state.active), colour: colourPanel.toJSON()});
 }
 function record() {
   if (!ready || hist.restoring) return;
@@ -843,10 +880,21 @@ $('#undo').onclick = undo;
 $('#redo').onclick = redo;
 
 function lensState(d) {
-  state.lens = d?.lens ? lensFrom(d.lens) : newLens('none');
-  state.lensAmount = Number.isFinite(d?.lensAmount) ? d.lensAmount : 100;
-  state.lensHidden = !!d?.lensHidden;
-  state.lensOn = !!d?.lensOn || !isIdentity(state.lens);
+  if (Array.isArray(d?.shapes)) {                  // this editor's drafts and undo steps
+    state.shapes = d.shapes.map(x => ({lens: lensFrom(x.lens), hidden: !!x.hidden,
+                                       amount: Number.isFinite(x.amount) ? x.amount : 100}));
+    state.active = state.shapes[d.active] || state.shapes.at(-1) || null;
+    return;
+  }
+  // one lens: a posted filter ("Try it"), a stack preset or an older draft
+  state.shapes = []; state.active = null;
+  const lens = d?.lens ? lensFrom(d.lens) : newLens('none');
+  if (!!d?.lensOn || !isIdentity(lens)) {
+    state.lens = lens;
+    state.lensAmount = Number.isFinite(d?.lensAmount) ? d.lensAmount : 100;
+    state.lensHidden = !!d?.lensHidden;
+    state.lensOn = true;
+  }
 }
 // ---- Save Photo: the picture with the filter, full size ---------------------------------------
 $('#save-photo').onclick = () => {
@@ -944,7 +992,7 @@ function bundle() {
   });
   const title = state.title.trim();
   return {format: 'filter-bundle-1', title, look: colourPanel.bundleLook(),
-          lens: state.lensHidden || isIdentity(state.lens) ? null : lensJSON(state.lens),
+          lens: mergedLens() ? lensJSON(mergedLens()) : null,
           stack: layers.length ? {format: 'layerstack-1', name: title.slice(0, 60) || 'stack', layers} : null, assets};
 }
 
