@@ -555,3 +555,5 @@ a.hp-tag { text-decoration: none; }
 .hp-sort .dd-list { min-width: 0; }
 .hp-tag.fotd { background: #ffd34d; color: #1b1a19; }
 .hp-del { margin-left: auto; color: #c8372d; }
+.hp-flash { position: relative; padding-right: 2.4rem; }
+.hp-flash .hp-flash-x { top: .3rem; }

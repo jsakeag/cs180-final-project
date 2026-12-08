@@ -239,7 +239,10 @@
   try { posted = JSON.parse(sessionStorage.getItem('fotd-posted') || 'null'); sessionStorage.removeItem('fotd-posted'); } catch {}
   if (posted) {
     const flash = document.getElementById('hp-flash');
-    flash.append('Posted ', Object.assign(document.createElement('strong'), {textContent: `“${posted.title}”`}), '. It’s in the feed now.');
+    const x = Object.assign(document.createElement('button'), {type: 'button', className: 'hp-x hp-flash-x', textContent: '×',
+                                                                 title: 'Dismiss', onclick: () => { flash.hidden = true; }});
+    x.setAttribute('aria-label', 'Dismiss');
+    flash.append(x, 'Posted ', Object.assign(document.createElement('strong'), {textContent: `“${posted.title}”`}), '. It’s in the feed now.');
     if (posted.token) {
       const p = document.createElement('p');
       p.append('To post from the command line (filters/submit.py), keep this upload token: ',

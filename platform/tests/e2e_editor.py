@@ -83,7 +83,7 @@ def main(server):
         pg.click('#mesh-reset')
         lens = pg.evaluate('window.__editor.lens()')
         assert lens['name'] == 'none' and not lens['ops'] and not lens['offsets'] and pg.locator('#mesh-reset').is_disabled()
-        pg.click('#lens-undo')
+        pg.wait_for_timeout(600); pg.click('#undo')                               # the top bar's Undo brings the shape back
         assert pg.evaluate('window.__editor.lens()')['name'] == 'big_eyes' and pg.locator('#mesh-reset').is_enabled()
         pg.click('#mesh-reset'); pg.click('#edit-mesh')
         # undo / redo: the button and the keys, for layers and for the colour (Match a Look)

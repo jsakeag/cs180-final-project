@@ -804,14 +804,12 @@ function load(stack) {
   });
   rebuild();
 }
-function saveDraft() {
-  record();
-  if (trying || leaving) return;                     // trying someone's filter never overwrites your own draft
-  try {
-    localStorage.setItem(DRAFT, snapshot());
-  }
-  catch { /* storage full (big textures): the draft just isn't kept */ }
-}
+// Every visit starts from a blank filter: nothing is kept once you leave the page (the name is historical:
+// it feeds the undo history).
+function saveDraft() { record(); }
+try { localStorage.removeItem(DRAFT); } catch { /* no storage */ }   // drafts kept by older versions
+// Coming back with the browser's Back button shows the page as it was left: load it fresh (blank) instead.
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 function clean(keepImage) {
   return L => {
     const o = {};
@@ -911,10 +909,7 @@ Promise.all([loadRegions(), loadMesh(), loadPaint(), colourPanel.init()]).then((
   $('#stack-presets').closest('.dd').hidden = !starters.length;
   const tryId = new URLSearchParams(location.search).get('try');
   if (!(tryId && await loadSubmitted(tryId))) {
-    let draft = null;
-    // A request's answer starts from a blank filter; otherwise this browser's own unposted draft comes back.
-    const answering = !!document.getElementById('answering');
-    try { draft = answering ? null : JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch { /* no storage */ }
+    const draft = null;                                // always a blank filter
     lensState(draft);
     colourPanel.fromJSON(draft?.colour);
     // A new draft starts plain, so "Match a Look" shows the matched colours as they are; "Start from…" has the starters.
