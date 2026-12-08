@@ -438,7 +438,7 @@ def test_answering_a_request(env):
     page = client.get('/').text
     assert f'id="r-{rid}"' in page and f'/make?request={rid}' in page and 'No takes yet' in page
     mk = client.get(f'/make?request={rid}').text
-    assert 'Answer A Request' in mk and f'<option value="{rid}" selected>' in mk
+    assert "Answer A Request" in mk and "Original Filter" not in mk and f'id="request-pick" value="{rid}"' in mk
     assert client.post('/api/submissions', params={'request': 999}, content=bundle_json('X')).status_code == 404
     sid = client.post('/api/submissions', params={'request': rid}, content=bundle_json('Flashy')).json()['id']
     page = client.get('/').text
@@ -476,3 +476,17 @@ def test_admin_delete(env):
     page = client.get('/').text
     assert f'id="f-{sid}"' not in page and f'id="r-{rid}"' not in page
     assert client.get(f'/api/filters/{sid}/bundle').status_code == 404
+
+
+def test_post_destinations(env):
+    client, C, M = env
+    join(client, 'Ada')
+    fotd = client.post('/api/submissions', content=bundle_json('Daily')).json()['id']
+    orig = client.post('/api/submissions', params={'dest': 'original'}, content=bundle_json('Mine')).json()['id']
+    assert client.post('/api/submissions', params={'dest': 'nowhere'}, content=bundle_json('X')).status_code == 400
+    page = client.get('/').text
+    assert f'id="f-{fotd}"' in page and f'id="f-{orig}"' in page
+    post = lambda i: page[page.index(f'id="f-{i}"'):page.index(f'id="f-{i}"') + 400]
+    assert 'data-dest="prompt"' in post(fotd) and 'data-dest="original"' in post(orig)
+    assert 'Original Filter' in client.get('/make').text
+    assert 'Answer A Request' not in client.get('/make').text                    # only from a request card

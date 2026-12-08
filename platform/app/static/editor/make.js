@@ -1012,6 +1012,7 @@ if (submit) submit.onclick = async () => {
     const toRequest = document.querySelector('input[name=dest][value=request]')?.checked;   // "Answer A Request"
     const asked = toRequest && document.getElementById('request-pick')?.value;
     if (asked) q.set('request', asked);
+    else q.set('dest', document.querySelector('input[name=dest]:checked')?.value === 'original' ? 'original' : 'prompt');
     const url = '/api/submissions' + (q.size ? `?${q}` : '');
     const r = await fetch(url, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
     const res = await r.json().catch(() => ({}));
@@ -1029,10 +1030,3 @@ if (submit) submit.onclick = async () => {
     submit.disabled = false;
   }
 };
-
-
-// "Post It To": the request picker shows while "Answer A Request" is picked.
-for (const r of document.querySelectorAll('input[name=dest]')) r.addEventListener('change', () => {
-  const pick = document.getElementById('request-pick');
-  if (pick) pick.hidden = !document.querySelector('input[name=dest][value=request]').checked;
-});

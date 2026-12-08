@@ -7,9 +7,9 @@
       <option value="top">Top</option><option value="new">New</option></select></label>
     <div class="seg" role="group" aria-label="Show">
       <button type="button" class="on" data-show="all" aria-pressed="true">All</button>
-      <button type="button" data-show="original" aria-pressed="false" title="Filters not made for a request">Original</button>
+      <button type="button" data-show="original" aria-pressed="false" title="Filters posted as originals">Original</button>
       <button type="button" data-show="request" aria-pressed="false" title="Requests and the filters that answer them">Request</button>
-      <button type="button" data-show="fotd" aria-pressed="false" title="Each day’s top filter">FOTD</button>
+      <button type="button" data-show="fotd" aria-pressed="false" title="Filters posted to the day’s prompt">FOTD</button>
     </div>
     <div class="seg" role="group" aria-label="Time range">
       <button type="button" data-when="today" aria-pressed="false">Today</button>
@@ -41,7 +41,7 @@
     </article>
   {% else %}
     <article class="hp-post" id="f-{{ p.id }}" data-kind="filter" data-id="{{ p.id }}" data-today="{{ 1 if p.is_today else 0 }}" data-order="{{ loop.index }}"
-             data-created="{{ p.created }}" data-answers="{{ 1 if p.answers_text else 0 }}" data-fotd="{{ 1 if p.fotd else 0 }}">
+             data-created="{{ p.created }}" data-dest="{{ p.dest }}">
       <div class="hp-score">
         <button type="button" class="hp-vote up" data-v="1"{% if p.own %} disabled title="You can’t vote on your own filter"{% endif %} aria-label="Upvote" aria-pressed="{{ 'true' if p.mine == 1 else 'false' }}">▲</button>
         <span class="hp-points" title="Upvotes minus downvotes">{{ p.score }}</span>
@@ -50,8 +50,8 @@
       <div class="hp-body">
         <div class="hp-head">
           {% if p.is_today %}<span class="hp-tag today">Today</span>{% endif %}
-          {% if p.fotd %}<span class="hp-tag fotd" title="The top filter for “{{ p.prompt }}”">FOTD</span>{% endif %}
-          <span class="muted small">{{ p.maker }} · “{{ p.prompt }}”</span>
+          {% if p.fotd %}<span class="hp-tag fotd" title="The top filter for “{{ p.prompt }}”">#1 FOTD</span>{% endif %}
+          <span class="muted small">{{ p.maker }}{% if p.dest == 'prompt' %} · “{{ p.prompt }}”{% elif p.dest == 'original' %} · original{% endif %}</span>
           {% if p.answers_text %}<a class="hp-tag request" href="#r-{{ p.answers }}" title="{{ p.answers_text }}">Answers a request</a>{% endif %}
         </div>
         <h2>{{ p.title }}</h2>
@@ -156,9 +156,9 @@
   let sort = 'top', show = 'all', when = 'all';
   const shows = {
     all: () => true,
-    original: p => p.dataset.kind === 'filter' && p.dataset.answers === '0',
-    request: p => p.dataset.kind === 'request' || p.dataset.answers === '1',
-    fotd: p => p.dataset.fotd === '1',
+    original: p => p.dataset.dest === 'original',
+    request: p => p.dataset.kind === 'request' || p.dataset.dest === 'request',
+    fotd: p => p.dataset.dest === 'prompt',
   };
   function render() {
     const by = sort === 'new' ? (a, b) => b.dataset.created.localeCompare(a.dataset.created)

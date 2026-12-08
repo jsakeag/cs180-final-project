@@ -163,7 +163,7 @@ def leaderboard(con, day, voter=None):
     asked = {r['id']: r['text'] for r in con.execute(
         'SELECT id, text FROM requests WHERE id IN (%s)' % ','.join('?' * len(rows)), [r['request'] for r in rows])} if rows else {}
     return [dict(card(con, sub_dict(r)), score=r['score'], mine=r['mine'], created=r['created'], rank=i + 1,
-                 answers=r['request'], answers_text=asked.get(r['request'])) for i, r in enumerate(rows)]
+                 dest=r['dest'], answers=r['request'], answers_text=asked.get(r['request'])) for i, r in enumerate(rows)]
 
 
 def page(request, template, **ctx):
@@ -189,15 +189,15 @@ def home(request: Request):
         for d in (today, yesterday):                 # the sidebar's Filter of the Day
             text = prompt_text(con, d)
             if text:
-                board = leaderboard(con, d, voter)
+                board = [c for c in leaderboard(con, d, voter) if c['dest'] == 'prompt']
                 top = board[0] if board and board[0]['score'] > 0 else None
                 days.append(dict(day=d, text=text, top=top, count=len(board), is_today=d == today))
         # the feed: every filter ever posted (Today / All time is picked in the page)
         for (d,) in con.execute("SELECT DISTINCT day FROM submissions WHERE status = 'ready' ORDER BY day DESC").fetchall():
             text = prompt_text(con, d) or ''
             board = leaderboard(con, d, voter)
-            posts += [dict(c, day=d, is_today=d == today, prompt=text, fotd=i == 0 and c['score'] > 0)
-                      for i, c in enumerate(board)]
+            best = next((c for c in board if c['dest'] == 'prompt'), None)    # the day's Filter of the Day
+            posts += [dict(c, day=d, is_today=d == today, prompt=text, fotd=c is best and c['score'] > 0) for c in board]
         ids = [p['id'] for p in posts]               # your own filters: no vote buttons (the server refuses them)
         subs = [dict(r) for r in con.execute(f"SELECT id, maker FROM submissions WHERE id IN ({','.join('?' * len(ids))})", ids)] if ids else []
         own = _own(con, voter, subs, maker_cookie(request)) if ids else set()
@@ -217,7 +217,7 @@ def home(request: Request):
         posts.sort(key=lambda p: (p['score'], p['created']), reverse=True)
         past = []
         for r in con.execute('SELECT day, text FROM prompts WHERE day < ? ORDER BY day DESC LIMIT 3', (today,)):
-            board = leaderboard(con, r['day'])
+            board = [c for c in leaderboard(con, r['day']) if c['dest'] == 'prompt']
             past.append(dict(day=r['day'], text=r['text'], top=board[0] if board else None))
     # Past days without a winner (or no past days yet) show the editor's sample filters instead.
     samples = [s['name'] for s in starters()]
@@ -265,9 +265,8 @@ def make(request: Request):
         me = con.execute('SELECT name FROM makers WHERE id = ?', (mid,)).fetchone() if mid else None
         rid = request.query_params.get('request')
         asked = con.execute('SELECT id, text FROM requests WHERE id = ?', (int(rid),)).fetchone() if rid and rid.isdigit() else None
-        open_requests = con.execute('SELECT id, text FROM requests ORDER BY id DESC LIMIT 100').fetchall()
     return page(request, 'make.html', prompt=prompt, maker=me['name'] if me else None, time_left=C.submit_left_label(),
-                asked=asked, open_requests=open_requests)
+                asked=asked)
 
 
 @app.get('/api/looks')
@@ -562,6 +561,10 @@ async def upload(request: Request):
             raise HTTPException(429, f'at most {C.PER_IP_PER_DAY} filters per day from one place')
     answers = request.query_params.get('request')     # answering a filter request from the feed
     answers = int(answers) if answers and answers.isdigit() else None
+    # where it goes in the feed: today's prompt (FOTD, the default), an original filter, or an answer to a request
+    dest = 'request' if answers is not None else request.query_params.get('dest') or 'prompt'
+    if dest not in ('prompt', 'original', 'request') or (dest == 'request' and answers is None):
+        raise HTTPException(400, 'post to the prompt, as an original filter, or to a request')
     if answers is not None:
         with db() as con:
             if con.execute('SELECT 1 FROM requests WHERE id = ?', (answers,)).fetchone() is None:
@@ -576,9 +579,9 @@ async def upload(request: Request):
                 maker_id, token = create_maker(con, new_name, request)
             else:
                 maker_id = maker['id']
-            cur = con.execute('INSERT INTO submissions (maker, day, title, parts, uses_face, created, ip, request) '
-                              'VALUES (?, ?, ?, ?, ?, ?, ?, ?)', (maker_id, day, meta['title'], ','.join(meta['parts']),
-                                                                 int(meta['uses_face']), C.stamp(), ip, answers))
+            cur = con.execute('INSERT INTO submissions (maker, day, title, parts, uses_face, created, ip, request, dest) '
+                              'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', (maker_id, day, meta['title'], ','.join(meta['parts']),
+                                                                 int(meta['uses_face']), C.stamp(), ip, answers, dest))
             sid = cur.lastrowid
             subs = ready_subs(con, day)
             s = next(x for x in subs if x['id'] == sid)

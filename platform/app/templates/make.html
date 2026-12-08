@@ -68,20 +68,26 @@
       {% endif %}
       <p class="field-label">Post It To</p>
       <div class="destinations" role="radiogroup">
+        {% if asked %}{# came from a request card's "Answer with your take": that request is the only place to post #}
         <label class="dest{% if not prompt %} off{% endif %}">
-          <input type="radio" name="dest" value="prompt" {% if prompt and not asked %}checked{% elif not prompt %}disabled{% endif %}>
-          <span><strong>{% if prompt %}Today’s prompt: {{ prompt }}{% else %}No Prompt Today{% endif %}</strong>
-            <small>{% if prompt %}Filter of the day · {{ time_left }} Left{% else %}Come back tomorrow{% endif %}</small></span>
-        </label>
-        <label class="dest{% if not prompt or not open_requests %} off{% endif %}">
-          <input type="radio" name="dest" value="request" {% if asked and prompt %}checked{% endif %}{% if not prompt or not open_requests %} disabled{% endif %}>
+          <input type="radio" name="dest" value="request" {% if prompt %}checked{% else %}disabled{% endif %}>
           <span><strong>Answer A Request</strong>
-            <small>{% if open_requests %}Also counts for today’s prompt{% else %}No requests yet{% endif %}</small></span>
+            <small>“{{ asked.text|truncate(90) }}” · under Request in the feed</small></span>
         </label>
+        {% else %}
+        <label class="dest{% if not prompt %} off{% endif %}">
+          <input type="radio" name="dest" value="prompt" {% if prompt %}checked{% else %}disabled{% endif %}>
+          <span><strong>{% if prompt %}Today’s prompt: {{ prompt }}{% else %}No Prompt Today{% endif %}</strong>
+            <small>{% if prompt %}Under FOTD in the feed · {{ time_left }} Left{% else %}Come back tomorrow{% endif %}</small></span>
+        </label>
+        <label class="dest{% if not prompt %} off{% endif %}">
+          <input type="radio" name="dest" value="original" {% if not prompt %}disabled{% endif %}>
+          <span><strong>Original Filter</strong>
+            <small>Your own idea: under Original in the feed</small></span>
+        </label>
+        {% endif %}
       </div>
-      {% if open_requests %}<select id="request-pick" class="rbtn" aria-label="Which request"{% if not asked %} hidden{% endif %}>
-        {% for r in open_requests %}<option value="{{ r.id }}"{% if asked and asked.id == r.id %} selected{% endif %}>{{ r.text|truncate(70) }}</option>{% endfor %}
-      </select>{% endif %}
+      {% if asked %}<input type="hidden" id="request-pick" value="{{ asked.id }}">{% endif %}
       {% if asked %}<span id="answering" data-request="{{ asked.id }}" hidden></span>{% endif %}
       <p id="status" class="muted" aria-live="polite"></p>
       <p class="muted small">Your camera and photos stay on your device: only the filter's settings are uploaded.</p>

@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS submissions (
     below      INTEGER,
     created    TEXT NOT NULL,
     ip         TEXT NOT NULL DEFAULT '',
-    request    INTEGER                    -- the filter request it answers (requests.id), or NULL
+    request    INTEGER,                   -- the filter request it answers (requests.id), or NULL
+    dest       TEXT NOT NULL DEFAULT 'prompt'   -- where it was posted: prompt (today's prompt) | original | request
 );
 CREATE INDEX IF NOT EXISTS submissions_day ON submissions(day, status);
 

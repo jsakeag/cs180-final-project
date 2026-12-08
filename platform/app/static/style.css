@@ -554,4 +554,3 @@ a.hp-tag { text-decoration: none; }
 .hp-sort select { padding: .1rem .4rem; font: inherit; }
 .hp-tag.fotd { background: #ffd34d; color: #1b1a19; }
 .hp-del { margin-left: auto; color: #c8372d; }
-#request-pick { display: block; width: 100%; margin: .4rem 0 .2rem; padding: .3rem .4rem; font: inherit; text-align: left; }

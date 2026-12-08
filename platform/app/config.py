@@ -94,6 +94,9 @@ def init():
                 db.execute(f"ALTER TABLE {table} ADD COLUMN ip TEXT NOT NULL DEFAULT ''")
         if 'request' not in {r['name'] for r in db.execute('PRAGMA table_info(submissions)')}:
             db.execute('ALTER TABLE submissions ADD COLUMN request INTEGER')   # the filter request it answers
+        if 'dest' not in {r['name'] for r in db.execute('PRAGMA table_info(submissions)')}:
+            db.execute("ALTER TABLE submissions ADD COLUMN dest TEXT NOT NULL DEFAULT 'prompt'")   # where it was posted
+            db.execute("UPDATE submissions SET dest = 'request' WHERE request IS NOT NULL")
 
 
 @contextmanager
