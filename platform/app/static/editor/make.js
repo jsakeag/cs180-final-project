@@ -333,11 +333,6 @@ $('#image-eye').onclick = e => { e.stopPropagation(); colourPanel.setHidden(!col
 let showMesh = false;      // draw the face's points on the preview (the tools work either way)
 $('#edit-mesh').onclick = () => { showMesh = !showMesh; updateLensUI(); draw(); };
 $('#freeze').onclick = () => { frozen = !frozen; updateSourceUI(); };
-$('#lens-undo').onclick = () => {
-  const u = lensUndo.pop();
-  if (u) { Object.assign(state.lens, u); changed(); }
-  updateLensUI();
-};
 $('#mesh-reset').onclick = () => {                  // the whole lens: shape and edits
   lensUndo.push({name: state.lens.name, ops: state.lens.ops, offsets: state.lens.offsets.slice()});
   state.lens = newLens('none'); state.lensAmount = 100;
@@ -379,7 +374,6 @@ function updateLensUI() {
   $('#mesh-hint').textContent = !face ? 'No face found yet: open a photo or face the webcam.'
     : meshTool === 'push' ? 'Drag on the face in the preview; nearby points follow.'
     : `Click on the face in the preview to ${meshTool} it there; click again for more.`;
-  $('#lens-undo').disabled = !lensUndo.length;
   $('#mesh-reset').disabled = isIdentity(state.lens);
   canvas.classList.toggle('editing', editing);
   gallery?.mark();
@@ -686,13 +680,6 @@ function paintControls(L) {
     el('label', {className: 'ctl'}, el('span', {}, 'Eraser'),
        el('input', {type: 'checkbox', checked: P.erase, onchange: e => { P.erase = e.target.checked; drawOverlay(); }})),
     el('div', {className: 'row'},
-       el('button', {className: 'icon wide-icon', onclick: () => {
-         const u = [...paintUndo].reverse().find(x => x.L === L);
-         if (!u) return;
-         paintUndo.splice(paintUndo.lastIndexOf(u), 1);
-         L._data = u.data; L._ctx.putImageData(u.data, 0, 0); L._version++;
-         L._b64 = L._canvas.toDataURL('image/png').split(',')[1]; changed();
-       }}, 'Undo'),
        el('button', {className: 'icon wide-icon', onclick: () => {
          if (!confirm('Clear this paint layer?')) return;
          paintUndo.push({L, data: new ImageData(new Uint8ClampedArray(L._data.data), L._data.width)});

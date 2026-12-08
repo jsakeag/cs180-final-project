@@ -3,12 +3,17 @@
 <div class="hp-cols">
 <section class="win hp-feed" aria-label="Filters">
   <div class="win-status hp-tools">
-    <label class="hp-sort">Sort by <select id="hp-sort" class="rbtn">
-      <option value="top">Top</option><option value="new">New</option></select></label>
+    <div class="hp-sort"><span>Sort by</span>
+      <div class="dd" id="hp-sort-dd">
+        <button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort by">Top</button>
+        <div class="dd-list" role="listbox" hidden>
+          <button type="button" role="option" class="dd-item on" data-value="top" aria-selected="true">Top</button>
+          <button type="button" role="option" class="dd-item" data-value="new" aria-selected="false">New</button>
+        </div></div></div>
     <div class="seg" role="group" aria-label="Show">
       <button type="button" class="on" data-show="all" aria-pressed="true">All</button>
       <button type="button" data-show="original" aria-pressed="false" title="Filters posted as originals">Original</button>
-      <button type="button" data-show="request" aria-pressed="false" title="Requests and the filters that answer them">Request</button>
+      <button type="button" data-show="request" aria-pressed="false" title="Filter requests">Request</button>
       <button type="button" data-show="fotd" aria-pressed="false" title="Filters posted to the day’s prompt">FOTD</button>
     </div>
     <div class="seg" role="group" aria-label="Time range">
@@ -66,7 +71,7 @@
             </div>
             <span class="hp-before-tag" hidden>Before</span>
             <div class="hp-corner">
-              <button type="button" class="rbtn hp-flip" aria-pressed="false">See before</button>
+              <button type="button" class="rbtn hp-flip" aria-pressed="false" hidden>See before</button>
               <button type="button" class="rbtn hp-try hp-cam" aria-pressed="false" title="See this filter on your webcam">Try it</button>
               <label class="rbtn hp-up" title="Pick a photo and see it with this filter">Upload photo<input type="file" accept="image/*" hidden></label>
             </div>
@@ -157,7 +162,7 @@
   const shows = {
     all: () => true,
     original: p => p.dataset.dest === 'original',
-    request: p => p.dataset.kind === 'request' || p.dataset.dest === 'request',
+    request: p => p.dataset.kind === 'request',   // just the requests: their answers are under All
     fotd: p => p.dataset.dest === 'prompt',
   };
   function render() {
@@ -179,7 +184,17 @@
       set(b.dataset[attr]); render();
     }));
   }
-  document.getElementById('hp-sort').addEventListener('change', e => { sort = e.target.value; render(); });
+  // Sort by: a menu like the editor's dropdowns
+  const dd = document.getElementById('hp-sort-dd'), ddBtn = dd.querySelector('.dd-btn'), ddList = dd.querySelector('.dd-list');
+  const ddOpen = on => { ddList.hidden = !on; dd.classList.toggle('open', on); ddBtn.setAttribute('aria-expanded', on); };
+  ddBtn.addEventListener('click', e => { e.stopPropagation(); ddOpen(ddList.hidden); });
+  ddList.querySelectorAll('.dd-item').forEach(b => b.addEventListener('click', () => {
+    sort = b.dataset.value; ddBtn.textContent = b.textContent;
+    ddList.querySelectorAll('.dd-item').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
+    ddOpen(false); render();
+  }));
+  document.addEventListener('click', e => { if (!dd.contains(e.target)) ddOpen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') ddOpen(false); });
   group('[data-show]', 'show', v => show = v);
   group('[data-when]', 'when', v => when = v);
 
@@ -302,6 +317,7 @@ for (const pic of document.querySelectorAll('.hp-pic')) {
   const show = () => {                                // what this post is drawn on now
     const cam = view.cam && !view.photo;
     pic.classList.toggle('live', cam);
+    flip.hidden = !cam && !view.photo;               // See before: only once something is on the picture
     corner.textContent = cam ? 'Stop webcam' : 'Try it';
     corner.setAttribute('aria-pressed', cam); corner.classList.toggle('on', cam);
     if (!view.photo) src.textContent = cam ? 'Your webcam' : 'Off';
