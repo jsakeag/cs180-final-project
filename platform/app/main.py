@@ -215,11 +215,6 @@ def credits(request: Request):
     return page(request, 'credits.html', photos=C.PHOTO_LIST)
 
 
-@app.get('/about', response_class=HTMLResponse)
-def about(request: Request):
-    return page(request, 'about.html')
-
-
 @app.get('/archive', response_class=HTMLResponse)
 def archive(request: Request):
     with db() as con:

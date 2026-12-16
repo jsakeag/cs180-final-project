@@ -367,13 +367,6 @@ def test_credits_page(env):
     assert r.status_code == 200 and 'Unsplash' in r.text and 'Kodak' in r.text and 'Kaggle' in r.text
 
 
-def test_about_page(env):
-    client, C, M = env
-    r = client.get('/about')
-    assert r.status_code == 200 and 'Match a Look' in r.text and 'href="/about"' in r.text
-    assert client.get('/static/about/image7.png').status_code == 200
-
-
 def test_big_lens_drags_are_clipped_not_rejected(env):
     """Regression: dragging the mesh far gave offsets past +-2 and the upload failed ("lens.offsets: numbers must be
     finite and in [-2, 2]"). They're clipped now; only non-numbers are rejected."""
