@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block title %}About · Sobel{% endblock %}
+{% macro shot(n, alt, cls='') %}<figure class="ab-shot {{ cls }}"><img src="/static/about/image{{ n }}" alt="{{ alt }}" loading="lazy"></figure>{% endmacro %}
+{% block main %}
+<div class="ab">
+<section class="win ab-win" id="top">
+  <div class="win-bar"><h2 class="win-title">About Sobel</h2></div>
+  <div class="win-body ab-body">
+<p class="ab-kicker">A CS180 final project</p>
+<h1 class="ab-h1">Sobel, our social photo filter app</h1>
+{{ shot('7.png', 'Sobel feed with a filter running live on a webcam', 'hero') }}
+
+<p>We grew up on Instagram and Snapchat and have always wondered how to build a filter ourselves. That’s why we built
+Sobel! A social app built around photo filters, where people make filters, share them, and try each other's filters
+live on their own face.</p>
+<p>Most photo apps, like Instagram, give you a fixed set of preset filters whose job is to make your picture look better,
+so the focus stays on the photo itself. Apps that go further tend to charge for it. Snapchat keeps exclusive Lenses
+behind its paid Lens+ subscription, and Polarr reserves premium filters and pro tools for paying members. Sobel puts the
+filter itself at the center. It's made and shared by the community, free to build in your browser with nothing to
+install, and every filter in the feed runs live on your own face instead of as a thumbnail. You can vote on filters,
+request a look and see how others answer it, and your photos and webcam never leave your device.</p>
+<nav class="ab-toc" aria-label="Sections">
+  <a href="#make">How to make filters</a><a href="#feed">The feed</a><a href="#tech">Technical deep dive</a>
+  <a href="#before">What we did before</a><a href="#conclusion">Conclusion</a>
+</nav>
+  </div>
+</section>
+<section class="win ab-win" id="make">
+  <div class="win-bar"><h2 class="win-title">How to make filters</h2></div>
+  <div class="win-body ab-body">
+<p>The app has two pages: a feed (home) page and an editor. To find the editor, click on <a href="/make">Make a filter</a>
+on the feed page which will bring you here:</p>
+{{ shot('3.png', 'The filter editor') }}
+<p>Turn your webcam on and you can start building your filter. We recommend you to start with <strong>Match Photo</strong>,
+which is our flagship look-matching feature (<a href="#match">technical details later</a>). This will prompt you to open
+an image from the device, and the colors and curves are deterministically mapped onto your webcam. If preferred you can
+also choose one of our presets.</p>
+<p>Our default image layer contains these features plus the following image filters, scaled by the sliders below.
+Optionally you can also add shadows and highlights, and additional adjustments. We also allow exporting the image filter
+as a Lightroom LUT file (see the nav bar).</p>
+<div class="ab-shots">
+  {{ shot('5.png', 'Image layer: match photo and presets') }}
+  {{ shot('1.png', 'Image layer sliders') }}
+  {{ shot('4.png', 'Shadows, highlights and additional adjustments') }}
+</div>
+<p>You can also add two types of face layers: face mesh and face paint. Here’s a demonstration of how to toy with the face mesh:</p>
+{{ shot('11.gif', 'Editing the face mesh') }}
+<p>And the face paint:</p>
+{{ shot('6.gif', 'Drawing face paint') }}
+<p>We also added additional image effect layers. You can move any of these layers (face layer, effect layer) around, but
+we keep the image layer as the base.</p>
+{{ shot('8.gif', 'Adding and reordering effect layers') }}
+<p>Once you’re done, you can submit the filter as an original, or a submission to our Filter of the Day… more details on that later!</p>
+{{ shot('10.gif', 'Submitting a filter') }}
+  </div>
+</section>
+<section class="win ab-win" id="feed">
+  <div class="win-bar"><h2 class="win-title">The feed</h2></div>
+  <div class="win-body ab-body">
+<p>Here’s our feed page… To avoid overwhelming our users we made it so that you have to click the <strong>Try it</strong>
+button on your webcam to activate the filter on your face. Some uploaded filters are image filters with no face layers,
+so you can also upload your own image if you want to test these kinds of filters!</p>
+<p>One of our distinguishing features is something we call the <strong>Filter of the Day</strong> (see the sidebar).
+This was inspired by daily games like Krillion, Wordle, and all the other puzzle games people love to play every morning.
+The idea is that we handpick prompts like “Too much coffee” and each day release new ones so that every day people can
+make their best take on those prompts and vote on one another's! This encourages everyone to be creative in new ways.</p>
+<p>If Filter of the Day is too restrictive, you can also submit your own custom prompt in a feature we call
+<strong>Requests</strong>: basically someone can post their own idea for a filter like “Too much coffee” or “Dog filter”
+and other people can reply with their own take. This was to really encourage the social aspect on our site!</p>
+{{ shot('2.png', 'The feed') }}
+{{ shot('9.png', 'Filter of the Day and Requests') }}
+  </div>
+</section>
+<section class="win ab-win" id="tech">
+  <div class="win-bar"><h2 class="win-title">Technical deep dive</h2></div>
+  <div class="win-body ab-body">
+<p>Now we’ll go deep into the flagship features in our editor. Two tools do most of the work in Sobel: one borrows the
+look of any photo and the other reshapes your face live on your webcam.</p>
+
+<section class="ab-panel">
+<h3 id="match">Match a Look</h3>
+<p>This feature gives your photo the light and color of a reference photo. We first tried learned models, including U-Net
+style transfer, but the results were hard to control and debug, and they lacked explainability. We required a method
+that was predictable, adjustable, and fast enough to run on a live webcam, so we switched to a deterministic, statistical
+method in which each stage can be tuned with a slider. It compares how brightness and color are distributed in each image
+and builds curves that map one onto the other. For speed, we fit the curves on a downsampled copy (1280 pixels per side)
+and apply them at full resolution.</p>
+<h4>Matching brightness</h4>
+<p>We measure 25 brightness levels in each image, from the 1st to the 99th percentile, and fit a smooth curve mapping your
+levels onto the reference’s. The curve is monotonic, so tones never swap order, and its ends are pinned so black stays
+black and white stays white. To preserve the naturalness of your photo, no point moves too far, and the final curve is
+85% fitted, 15% unchanged.</p>
+<h4>Matching colour</h4>
+<p>First, we fit the same kind of curve to the red, green and blue channels and remove the brightness part, so this step
+only shifts colour. A global curve can't capture differently tinted shadows and highlights, so we also split the image
+into five overlapping brightness zones and match the average colour in each. This reproduces split-toned looks like teal
+shadows with warm highlights. The two are blended roughly two-thirds to one-third, then the usual sliders are applied.</p>
+<h4>Saving and reusing a look</h4>
+<p>A saved look stores only the reference photo's statistics, never the photo, and the curves are re-fitted to each new
+image, so one look works on any photo or webcam frame. Since the pipeline is a per-pixel colour mapping, it can be
+exported as a 33×33×33 <code>.cube</code> LUT for Lightroom, Premiere, or DaVinci Resolve. Spatial effects (clarity,
+fine detail, grain, vignette) can't be baked into a LUT, so they are left out.</p>
+</section>
+
+<section class="ab-panel">
+<h3>Live face filters</h3>
+<p>Our face filters reshape your face on every webcam frame, in the browser, in three steps: track the face, edit its
+landmark points, and warp the image to follow them.</p>
+<h4>Tracking the face</h4>
+<p>MediaPipe's Face Landmarker finds 478 landmarks per frame. We express every edit in the face's own coordinate system:
+the origin sits between the eyes, one axis runs along the eye line, the other points toward the chin, and one unit is the
+distance between the eyes. A filter follows your head as you move, turn or tilt, and fits any face size.</p>
+<h4>Describing an edit</h4>
+<p>A face shape, which we call a lens, adds together two parts. The first is a set of parametric operations:
+<em>bulge</em> pushes points away from a centre (or pinches them if negative), <em>move</em> shifts a feature,
+<em>squeeze</em> narrows the lower face, <em>stretch</em> rescales the face, and <em>swirl</em> rotates points around a
+centre. Most target a named part of the face (eyes, nose, lips) and fade with distance, following a Gaussian falloff.
+Presets are short lists of these operations; Big Eyes, for example, is a bulge on both eyes. The Amount slider scales
+their strength.</p>
+<p>The second part is hand-made offsets, one small displacement per landmark. The Push brush drags a point and its
+neighbours (brush size sets the spread), and the Bulge, Pinch and Swirl tools apply the same falloff wherever you click.
+Offsets are capped at two eye-distances so an edit can't tear the face apart.</p>
+<h4>Warping the image</h4>
+<p>We connect the landmarks into triangles with a Delaunay triangulation, as in classic face morphing. Each triangle is
+drawn at its new position but filled with pixels from where it started, which stretches the picture with the mesh. Two
+fixed rings of anchor points around the face keep the background still. Running on the GPU with WebGL2 keeps it real-time.</p>
+<h4>Masks and face paint</h4>
+<p>The same landmarks locate each facial region. Masks restrict an effect layer to one region (lips, eyes, irises,
+eyebrows, skin, nose) or to everything except the face, with feathered edges. Face paint is drawn on a flat face template
+and wrapped onto the tracked face triangle by triangle, so it stays attached as you move. Triangles that flip away from
+the camera when you turn your head are skipped.</p>
+</section>
+  </div>
+</section>
+<section class="win ab-win" id="before">
+  <div class="win-bar"><h2 class="win-title">What we did before</h2></div>
+  <div class="win-body ab-body">
+<dl class="ab-team">
+  <dt>Arnav</dt>
+  <dd>Using frames from the Walking Tours dataset (Venkataramanan et al., 2024), I first attempted to build a 3D world with
+  Gaussian splatting, which represents a scene as a collection of 3D Gaussians optimized to match the input images. The
+  walking footage seemed like a good fit because it moves continuously through each city and shows the same streets from
+  many angles. However, reconstruction was difficult because people and objects moved between frames, while the method
+  assumes a static scene. It also couldn't recreate the textures of walls and walkways. I then used the same frames to try
+  style transfer with a U-Net, an encoder-decoder network whose skip connections help preserve spatial detail, with the
+  goal of rendering the city scenes in the style of famous paintings. This only worked for some paintings, such as Red
+  Roofs, and the outputs contained many artifacts.</dd>
+  <dt>Keagan</dt>
+  <dd>I initially built this project as a Photoshop clone, but we wanted to make it more specific and fun, which was why
+  we changed it into a filter-making platform. I also experimented with 3D reconstruction at first and made a draft of
+  Berkeley campus where you can “paint” and morph surfaces. Riya and I thought face filters would be more fun, so I
+  reapplied these editor tools and pursued the face filter idea instead!</dd>
+  <dt>Daivik</dt>
+  <dd>I made the initial light/color experiment in Google Colab and browsed GitHub repos for terrain-style 3D mesh morphing
+  brushes. We ended up using these brushes for face layers.</dd>
+  <dt>Riya</dt>
+  <dd>I came up with the idea of a daily game, but we were thinking of something like a word game at first, or an image
+  version of “Krillion.”</dd>
+</dl>
+  </div>
+</section>
+<section class="win ab-win" id="conclusion">
+  <div class="win-bar"><h2 class="win-title">Conclusion</h2></div>
+  <div class="win-body ab-body">
+<p>The longest part of this project was coming up with an idea that all of us were excited about. We went through several
+ideas before settling on Sobel, which combined our interests in photography, creativity, and social media.</p>
+<p>We measured success not only by whether our technical features worked but also by whether we had built something we
+would actually want to use ourselves and that others wanted to use. Based on feedback from friends who tried Sobel, we
+believe we achieved this.</p>
+<p>If we were to continue working on Sobel, our next step would be to have more users try the app and give us feedback on
+the interface, filter quality, and overall experience. Seeing how people interact with the editor without our guidance
+would help us understand what feels intuitive, what needs improvement, and which features are worth developing further.</p>
+  </div>
+</section>
+<div class="ab-cta"><a class="rbtn primary" href="/make">Make a filter</a><a class="rbtn" href="/">See the feed</a></div>
+</div>
+{% endblock %}

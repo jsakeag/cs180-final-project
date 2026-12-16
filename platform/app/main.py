@@ -257,6 +257,12 @@ def create_maker(con, name, request):
     return cur.lastrowid, token
 
 
+@app.get('/about', response_class=HTMLResponse)
+def about(request: Request):
+    """The project write-up."""
+    return page(request, 'about.html')
+
+
 @app.get('/make', response_class=HTMLResponse)
 def make(request: Request):
     with db() as con:

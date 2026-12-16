@@ -72,6 +72,13 @@ def test_pages(env):
     assert r.status_code == 301 and r.headers['location'] == '/'                       # voting is on the feed now
 
 
+def test_about_page(env):
+    client, C, M = env
+    r = client.get('/about')
+    assert r.status_code == 200 and 'Match a Look' in r.text and 'href="/about"' in client.get('/').text
+    assert client.get('/static/about/image7.png').status_code == 200
+
+
 def test_old_pages_are_gone(env):
     """The site is the feed, the editor and voting: the old pages redirect, and nothing links to them."""
     client, C, M = env
