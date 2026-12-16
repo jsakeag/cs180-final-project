@@ -186,3 +186,30 @@ body.trying #submit, body.trying #name-row { display: none; }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); font-weight: 600; cursor: pointer;
             text-decoration: underline; }
 .lens-panel .panel-head { display: flex; align-items: baseline; gap: .5rem; margin-bottom: .4rem; }
+
+/* ---- about ---- */
+.about { max-width: 760px; margin: 0 auto; }
+.about p, .about dd { font-size: 1.02rem; }
+.about h2 { font-size: clamp(1.4rem, 3.5vw, 1.9rem); letter-spacing: -.02em; line-height: 1.15;
+  margin: 2.75rem 0 .6rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.about h3 { font-size: 1.25rem; letter-spacing: -.01em; margin: 0 0 .4rem; color: var(--accent); }
+.about h4 { font-size: 1rem; margin: 1.2rem 0 .2rem; }
+.about h2, .about h3 { scroll-margin-top: 1rem; }
+.about a { color: var(--accent); }
+.about .button { color: var(--accent-fg); }
+.about .button.ghost { color: var(--fg); }
+.shot { margin: 1rem 0 1.5rem; }
+.shot img { display: block; width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); }
+.shot.hero { margin-top: 0; }
+.shots { display: grid; gap: .75rem; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; margin: 1rem 0 1.5rem; }
+.shots .shot { margin: 0; }
+@media (max-width: 640px) { .shots { grid-template-columns: minmax(0, 1fr); } }
+.toc { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1.5rem 0 .5rem; }
+.toc a { font-size: .85rem; padding: .3rem .75rem; border-radius: 999px; text-decoration: none;
+  border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+.toc a:hover { border-color: var(--accent); }
+.feature { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1rem 1.25rem; margin: 1.25rem 0; }
+.feature h4:first-of-type { margin-top: 1rem; }
+.team dt { font-weight: 800; color: var(--accent); margin-top: 1rem; }
+.team dd { margin: .2rem 0 0; }
+.about-cta { margin-top: 2.5rem; justify-content: center; }
