@@ -4,8 +4,8 @@
     python -m app.admin prompt queue prompts.txt      # one per line, filling the next days without a prompt
     python -m app.admin prompt list
     python -m app.admin makers
+    python -m app.admin requests                      # filter requests from the landing page, newest first
     python -m app.admin hide 12                       # take a submission down (and: unhide 12)
-    python -m app.admin rerender                      # re-render every submission on the current test photos
 """
 import argparse
 import datetime as dt
@@ -25,7 +25,7 @@ def main():
     q.add_argument('file')
     psp.add_parser('list')
     sp.add_parser('makers')
-    sp.add_parser('rerender')
+    sp.add_parser('requests')
     for name in ('hide', 'unhide'):
         h = sp.add_parser(name)
         h.add_argument('id', type=int)
@@ -55,13 +55,9 @@ def main():
             for r in db.execute('SELECT m.id, m.name, m.created, COUNT(s.id) n FROM makers m '
                                 'LEFT JOIN submissions s ON s.maker = m.id GROUP BY m.id ORDER BY m.id'):
                 print(f"{r['id']:4d}  {r['name']:30s}  {r['n']:3d} filters  joined {r['created']}")
-        elif args.cmd == 'rerender':
-            import subprocess
-            import sys
-            for d in sorted((p for p in C.SUBS.iterdir() if (p / 'bundle.json').exists()), key=lambda p: int(p.name)):
-                r = subprocess.run([sys.executable, str(C.CODE / 'bundle.py'), 'render', str(d / 'bundle.json'), str(d)],
-                                   cwd=C.CODE, capture_output=True, text=True)
-                print(f'{d.name}: {"ok" if r.returncode == 0 else "FAILED " + r.stderr.strip()[-200:]}', flush=True)
+        elif args.cmd == 'requests':
+            for r in db.execute('SELECT id, text, name, created FROM requests ORDER BY id DESC'):
+                print(f"{r['id']:4d}  {r['created'][:16]}  {r['name'] or '-':20s}  {r['text']}")
         elif args.cmd in ('hide', 'unhide'):
             status = 'hidden' if args.cmd == 'hide' else 'ready'
             if db.execute('UPDATE submissions SET status = ? WHERE id = ?', (status, args.id)).rowcount == 0:

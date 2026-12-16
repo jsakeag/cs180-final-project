@@ -85,6 +85,15 @@ export function evalOps(f, ops) {
       });
     } else if (op.type === 'stretch') {
       f.forEach((p, i) => { off[i][0] += p[0] * op.by[0]; off[i][1] += p[1] * op.by[1]; });
+    } else if (op.type === 'swirl') {        // twist around a point (facemesh.eval_ops)
+      for (const at of typeof op.at === 'string' ? [op.at] : [].concat(op.at)) {
+        const c = center(f, at), r2 = 2 * op.radius * op.radius;
+        f.forEach((p, i) => {
+          const dx = p[0] - c[0], dy = p[1] - c[1], a = op.amount * Math.exp(-(dx * dx + dy * dy) / r2);
+          const cos = Math.cos(a), sin = Math.sin(a);
+          off[i][0] += cos * dx - sin * dy - dx; off[i][1] += sin * dx + cos * dy - dy;
+        });
+      }
     }
   }
   return off;
@@ -131,6 +140,22 @@ export function drag(lens, pts, i, deltaPx, brush) {
     const c = v => Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, v));
     lens.offsets[2 * j] = c(lens.offsets[2 * j] + w * d[0]);
     lens.offsets[2 * j + 1] = c(lens.offsets[2 * j + 1] + w * d[1]);
+  });
+}
+
+// Edit-the-mesh brushes (the notebook's liquify stamps): a bulge, pinch or swirl centred where you click, with the
+// brush's size, added to the lens's own offsets (so the server needs nothing new and Amount leaves them alone).
+const STAMP = {bulge: .45, pinch: -.3, swirl: .9};
+export function stamp(lens, pts, at, kind, brush) {
+  const F = faceFrame(pts), f = toFace(pts, F), [c] = toFace([at], F), r2 = 2 * brush * brush, k = STAMP[kind];
+  const clip = v => Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, v));
+  f.forEach((p, j) => {
+    const dx = p[0] - c[0], dy = p[1] - c[1], w = Math.exp(-(dx * dx + dy * dy) / r2);
+    let mx, my;
+    if (kind === 'swirl') { const a = k * w, cos = Math.cos(a), sin = Math.sin(a); mx = cos * dx - sin * dy - dx; my = sin * dx + cos * dy - dy; }
+    else { mx = k * w * dx; my = k * w * dy; }
+    lens.offsets[2 * j] = clip(lens.offsets[2 * j] + mx);
+    lens.offsets[2 * j + 1] = clip(lens.offsets[2 * j + 1] + my);
   });
 }
 

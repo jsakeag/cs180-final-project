@@ -36,7 +36,9 @@ CREATE TABLE IF NOT EXISTS submissions (
     above      INTEGER,                   -- placement bounds (see ranking.py)
     below      INTEGER,
     created    TEXT NOT NULL,
-    ip         TEXT NOT NULL DEFAULT ''
+    ip         TEXT NOT NULL DEFAULT '',
+    request    INTEGER,                   -- the filter request it answers (requests.id), or NULL
+    dest       TEXT NOT NULL DEFAULT 'prompt'   -- where it was posted: prompt (today's prompt) | original | request
 );
 CREATE INDEX IF NOT EXISTS submissions_day ON submissions(day, status);
 
@@ -53,3 +55,31 @@ CREATE TABLE IF NOT EXISTS votes (
 );
 CREATE INDEX IF NOT EXISTS votes_voter ON votes(voter, day);
 CREATE INDEX IF NOT EXISTS votes_time ON votes(created);
+
+CREATE TABLE IF NOT EXISTS requests (        -- "make a filter that looks like ...", from the landing page
+    id       INTEGER PRIMARY KEY,
+    text     TEXT NOT NULL,
+    name     TEXT NOT NULL DEFAULT '',        -- optional, as given
+    voter    TEXT,                            -- the browser's voter cookie, if any
+    ip       TEXT NOT NULL DEFAULT '',
+    created  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS post_votes (      -- up / down votes on the feed (one per browser per filter)
+    submission  INTEGER NOT NULL REFERENCES submissions(id),
+    voter       TEXT NOT NULL,
+    value       INTEGER NOT NULL,             -- 1 or -1
+    ip          TEXT NOT NULL DEFAULT '',
+    created     TEXT NOT NULL,
+    PRIMARY KEY (submission, voter)
+);
+CREATE INDEX IF NOT EXISTS post_votes_time ON post_votes(created);
+
+CREATE TABLE IF NOT EXISTS request_votes (   -- up / down votes on filter requests in the feed
+    request     INTEGER NOT NULL REFERENCES requests(id),
+    voter       TEXT NOT NULL,
+    value       INTEGER NOT NULL,             -- 1 or -1
+    ip          TEXT NOT NULL DEFAULT '',
+    created     TEXT NOT NULL,
+    PRIMARY KEY (request, voter)
+);

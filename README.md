@@ -5,37 +5,45 @@ Photo filters and Snapchat-style face lenses on your webcam.
 ## For teammates
 
 **Live site:** https://filters.142-93-20-186.sslip.io (Filter of the Day: a daily prompt, a filter editor in
-the browser, 1v1 voting). Nothing to install to use it: open **Make a filter**. The editor works on your webcam or
+the browser, 1v1 voting). The site is three pages: the **feed** at `/` (today's and yesterday's filters with a before /
+after toggle, today's prompt, past winners, and **Submit a request**, which opens a form for asking for a filter;
+list requests with `python -m app.admin requests`), the **editor** at `/make` and **voting** at `/vote/<day>`. Old
+links to the archive, day, filter, credits, join and login pages redirect to the feed. Nothing to install to use it: open **Make a filter**. The editor works on your webcam or
 a photo of your own (neither leaves your device), and a new filter starts plain. It has:
 
-- **Top bar** (the page header): **← Filter of the Day** back to the site (today's filters, voting, the archive);
-  Webcam, **Open Photo**, **Match a Look** (copy the colours and light of a photo you love); undo / redo (⌘Z, ⇧⌘Z,
-  or Ctrl+Z, Ctrl+Y); **Compare** (hold it, or hold Space, to see the original); **Export LUT** (the colour as a .cube
-  for Lightroom, Premiere, CapCut, Resolve, ...) and **Save Photo** (the picture with your filter, full size).
-- **Gallery** under the preview: every colour preset (Faded Film, Golden Hour, Moody Teal, ...), CS180 look and face
-  lens (big eyes, slim, smile, alien, ...), drawn on your own picture. Click one to use it; click a look again to
-  remove it.
-- **Panel** on the right, top to bottom:
-  - **Strength:** Overall (the whole colour change) and, when a look is matched, Look amount, Copy light and Copy
-    colors (the matched look only).
-  - **Title** of your filter.
-  - **Face lens:** the lens in use, **Edit the mesh** to drag the face's points yourself (with undo), and **Reset
-    the mesh** to put the face back as it was.
-  - **Colour:** what's matched (with **Remove**), and light, colour, split toning, fade, clarity and texture sliders.
-  - **Layers:** glow, blur, black & white, film grain, vignette, colour wash, gradient, texture image and face paint,
-    each with a blend mode and opacity, and optionally masked to part of the face (lips, eyes, skin, background, ...).
-    **Start from…** has ready-made layer stacks.
+- **Top bar** (the page header): **← Filter of the Day** back to the site (today's filters, voting, requests);
+  **Webcam** / **Open Photo**; undo / redo (⌘Z, ⇧⌘Z, or Ctrl+Z, Ctrl+Y); **Export LUT** (the colour as a .cube for
+  Lightroom, Premiere, CapCut, Resolve, ...) and **Save Photo** (the picture with your filter, full size).
+- **Preview:** a badge for the source (live webcam or your photo), the layer count ("3 layers · 2 face"),
+  **Compare** (hold it, or hold Space, to see the original) and, on the webcam, **Freeze frame**.
+- **Name it and post** under the preview: the filter's name, **Post filter**, your name (first time only) and where
+  it goes (today's prompt, with the time left).
+- **Layers** panel on the right, the top layer first. Effect layers can be dragged (or moved with the arrows) to
+  reorder them; each card has show / hide and remove, and one card is open at a time.
+  - **Image** (always there): the colour. **Start from a look**: **Match photo** (copy the colours and light of a
+    photo you love), None, the colour presets (Faded Film, Golden Hour, Moody Teal, ...) and the CS180 looks, drawn on
+    your own picture. Then **Adjust** (strength, brightness, warmth, contrast, saturation, sharpness), **Color
+    grading** (shadow and highlight tints) and **More adjustments** (tint, vibrance, fade, clarity, exact tint colours and amounts).
+  - **Face · Shape** (added from **+ Face layer**): a face lens (big eyes, slim, smile, alien, bubble nose, pinched
+    face, twisted, ...) with an **Amount**, and hand tools that work as soon as the card is open: **Push** drags the face's points;
+    **Bulge**, **Pinch** and **Swirl** stamp an effect where you click (all with undo). **Show Mesh** draws the points
+    and **Reset shape** puts the face back. It always
+    applies first, under the colour and the effect layers.
+  - **Face paint** (**+ Face layer**) and **effect layers** (**+ Effect layer**): glow, blur, grain, vignette and gradient. Each
+    has a blend mode and opacity, and can be masked to part of the face (lips, eyes, skin, background, ...).
+  - **Stack presets** loads a ready-made set of effect layers; **Reset all** removes every layer and resets the Image
+    layer (Undo brings it back).
 
-Submitting sends only the filter (its settings, plus any texture image or face paint). The server renders it on 30
-fixed test photos (15 of people, 15 without) for 1v1 voting. Each filter's page has **Try it** (open it in the
-editor), **Download filter** (the whole filter as .json) and, if it has a colour look, **Download LUT (.cube)**
-(fitted to all the test photos).
+Submitting sends only the filter (its settings, plus any face paint): the server checks it and stores it, and the
+editor goes straight back to the feed. Nothing is rendered on the server. The feed and voting draw every filter in the
+browser (`app/static/editor/live.js`), live on the viewer's webcam, or on a photo they pick with a post's **Try it**
+button; **See before** shows the picture unfiltered. Webcam frames and photos never leave the device.
 
 **Code:** `main` has everything; day-to-day work happens on `keagan-filters` and is merged into `main`.
 
 | Folder | What |
 |---|---|
-| `filters/` | The Python filter code (colour looks, face lenses, masks, paint, effect layers) and the desktop tools. The server also uses it to render submissions. |
+| `filters/` | The Python filter code (colour looks, face lenses, masks, paint, effect layers) and the desktop tools. The server uses it to check submissions (`bundle.py check`). |
 | `platform/` | The website: FastAPI + SQLite app, the browser editor (`app/static/editor/`), deploy scripts. Plan and decisions: [`platform/PLAN.md`](platform/PLAN.md). |
 | `filter_studio/` | Filter Studio, the desktop photo filter and LUT maker: `python3 filter_studio/filter_studio.py`. On the website its presets are the editor's gallery, and its sliders, Match a Look and LUT export are in the editor. The colour engine is shared: `filters/photofilter.py` in Python, `platform/app/static/editor/look.js` in the browser (the editor reads the looks in `filters/looks/` from `/api/looks`). |
 | `notes.md` | Ideas for later. |
@@ -54,10 +62,10 @@ Browser checks (headless Chrome against a local server started with `FILTERS_DEV
 --port 8811`): `.venv/bin/python tests/parity.py` checks that the editor's preview matches the server's render for every
 starter, lens and colour look, and `.venv/bin/python tests/e2e_editor.py` clicks through the editor and submits.
 
-**Test photos** (`filters/testphotos/`, credits at `/credits` on the site): the people are hand-picked from the
-Kaggle "Human Faces" dataset, the rest are Kodak and Unsplash photos. To change them, edit `sources.json` and run
-`python3 filters/testphotos/build.py` (it needs the dataset in `data/Humans/`, downloaded by hand from Kaggle), then
-after deploying re-render the existing filters (`rerender` in [`platform/README.md`](platform/README.md)).
+**Test photos** (`filters/testphotos/`, credits in `filters/testphotos/photos.json`): used by the Python tools and the
+parity tests only; the website no longer shows them. The people are hand-picked from the Kaggle "Human Faces" dataset,
+the rest are Kodak and Unsplash photos. To change them, edit `sources.json` and run `python3 filters/testphotos/build.py`
+(it needs the dataset in `data/Humans/`, downloaded by hand from Kaggle).
 
 **Deploying** (`platform/deploy.sh`) needs SSH access to the droplet. Don't share keys. Send Keagan your **public**
 key (`cat ~/.ssh/id_ed25519.pub`; make one with `ssh-keygen -t ed25519` if you have none). Once it's added, put
@@ -69,7 +77,7 @@ Host cs180
     User root
 ```
 
-Running the site (prompts, hiding a submission, re-rendering) is in [`platform/README.md`](platform/README.md).
+Running the site (prompts, hiding a submission, filter requests) is in [`platform/README.md`](platform/README.md).
 The droplet also runs another app (mock-beli); `deploy.sh` only touches Filter of the Day.
 
 **Never commit:** private keys, the server's `/etc/filters.env` (it signs everyone's cookies), or any `.env` file.
@@ -141,7 +149,7 @@ python3 -m pytest tests                             # blend modes checked agains
 ```
 
 Starter filters are in `filters/looks/`, starter lenses in `filters/lenses/` and starter effect stacks
-(`dreamy`, `film`, `noir`, `sunset`, face-masked `glam` and `portrait`, and face-painted `cat`) in `filters/stacks/`.
+(`dreamy`, `film`, `sunset`, face-masked `glam` and `portrait`, and face-painted `cat`) in `filters/stacks/`.
 
 ## Face paint
 

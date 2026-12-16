@@ -19,7 +19,6 @@ TODAY = dt.date(2026, 12, 3)
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv('FILTERS_DATA', str(tmp_path))
     monkeypatch.setenv('FILTERS_SECRET', 'test-secret')
-    monkeypatch.setenv('FILTERS_PHOTOS', 'person_01,person_02,parrots,lighthouse')   # 4 of the 30: quick renders
     for m in [m for m in sys.modules if m == 'app' or m.startswith('app.')]:
         del sys.modules[m]
     from app import config as C
@@ -34,11 +33,24 @@ def env(tmp_path, monkeypatch):
 
 
 def join(client, name):
-    r = client.post('/join', data={'name': name})
-    assert r.status_code == 200
-    import re
-    m = re.search(r'<pre class="token">([^<]+)</pre>', r.text)
-    return m.group(1) if m else None
+    """A new maker called `name`, signed in on this client (as the editor's first post does) -> their upload token,
+    or None if the name is refused. Goes through the app's own name checks and limits."""
+    import secrets
+    from fastapi import HTTPException
+    from app import config as C
+    from app import main as M
+    client.get('/')                                          # the voter cookie, as a browser would have
+    voter = M.voter_id(type('R', (), {'cookies': client.cookies})())
+    token = secrets.token_urlsafe(24)
+    with C.closing() as db, C.transaction(db):
+        try:
+            M.check_new_name(db, M.clean_name(name), 'testclient')
+        except HTTPException:
+            return None
+        mid = db.execute("INSERT INTO makers (name, token_hash, invite, voter, created, ip) VALUES (?, ?, '', ?, ?, ?)",
+                         (M.clean_name(name), M.token_hash(token), voter, C.stamp(), 'testclient')).lastrowid
+    client.cookies.set('maker', f'{mid}.{M._sign(f"maker:{mid}")}')
+    return token
 
 
 def bundle_json(title='Test', **parts):
@@ -54,11 +66,25 @@ def upload(client, token, text):
 
 def test_pages(env):
     client, C, M = env
-    for path in ['/', '/archive', '/join', f'/day/{TODAY}', f'/vote/{TODAY}']:
+    for path in ['/', '/make']:
         assert client.get(path).status_code == 200, path
-    assert client.get('/day/2026-11-01').status_code == 200
-    assert client.get('/vote/2026-11-01', follow_redirects=False).status_code == 303   # closed -> results
-    assert client.get('/day/1999-01-01').status_code == 404
+    r = client.get(f'/vote/{TODAY}', follow_redirects=False)
+    assert r.status_code == 301 and r.headers['location'] == '/'                       # voting is on the feed now
+
+
+def test_old_pages_are_gone(env):
+    """The site is the feed, the editor and voting: the old pages redirect, and nothing links to them."""
+    client, C, M = env
+    for path in ['/archive', '/credits', '/join', f'/day/{TODAY}', '/day/2026-11-01']:
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 301 and r.headers['location'] == '/', path
+    r = client.get('/f/12', follow_redirects=False)
+    assert r.status_code == 301 and r.headers['location'] == '/#f-12'                   # lands on the post
+    assert client.post('/join', data={'name': 'Ada'}).status_code == 405
+    for path in ['/', '/make']:
+        page = client.get(path).text
+        for gone in ('href="/archive', 'href="/credits', 'href="/join', 'href="/login', 'href="/day/', 'href="/f/'):
+            assert gone not in page, (path, gone)
 
 
 def test_static_files_are_revalidated(env):
@@ -81,16 +107,37 @@ def test_api_looks(env):
     looks = client.get('/api/looks').json()
     assert looks and all(f['format'] == 'photofilter-1' and 'source' not in f for f in looks)
     assert 'golden' in {f['name'] for f in looks}
-    assert 'id="look-strip"' in client.get('/make').text
+    page = client.get('/make').text
+    assert 'id="look-strip"' in page and 'Today’s prompt: Golden hour' in page and ' Left' in page     # Post it to: prompt + time left
 
 
-def test_join(env):
+def test_new_names(env):
     client, C, M = env
-    assert join(client, 'Ada') is not None                  # no invite code needed
-    assert join(client, 'ada') is None                      # name taken (case-insensitive)
-    assert join(client, 'B') is None                        # too short
+    client.cookies.clear()
+    r = client.post('/api/submissions', params={'name': 'Ada'}, content=bundle_json())
+    assert r.status_code == 200 and r.json()['token']                  # no invite code needed
+    client.cookies.clear()
+    assert client.post('/api/submissions', params={'name': 'ada'}, content=bundle_json()).status_code == 409   # taken
+    assert client.post('/api/submissions', params={'name': 'B'}, content=bundle_json()).status_code == 422     # too short
     with C.closing() as db:
         assert 'token' not in db.execute('SELECT * FROM makers').fetchone().keys()
+
+
+def test_filter_requests(env):
+    client, C, M = env
+    page = client.get('/').text
+    assert 'id="req-open"' in page and '<dialog' in page and 'Submit a request' in page
+    r = client.post('/api/requests', json={'text': '  A 2003 point-and-shoot,\n flash on ', 'name': ' Dee '})
+    assert r.status_code == 200 and r.json()['ok']
+    assert client.post('/api/requests', json={'text': 'hi'}).status_code == 422                # too short
+    assert client.post('/api/requests', json={'text': 'x' * 281}).status_code == 422           # too long
+    assert client.post('/api/requests', content='nope').status_code == 422
+    with C.closing() as db:
+        row = db.execute('SELECT text, name, voter FROM requests').fetchone()
+    assert row['text'] == 'A 2003 point-and-shoot, flash on' and row['name'] == 'Dee' and row['voter']
+    for i in range(C.REQUESTS_PER_HOUR_IP - 1):
+        assert client.post('/api/requests', json={'text': f'request {i}'}).status_code == 200
+    assert client.post('/api/requests', json={'text': 'one too many'}).status_code == 429
 
 
 def test_submit_with_just_a_name(env):
@@ -103,13 +150,13 @@ def test_submit_with_just_a_name(env):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['name'] == 'Grace Hopper' and body['token']
-    assert 'Submit as Grace Hopper' in client.get('/make').text                   # cookie set
+    assert 'Posting as <strong>Grace Hopper</strong>' in client.get('/make').text                   # cookie set
     r = client.post('/api/submissions', content=bundle_json('Second'))            # now signed in: no name needed
     assert r.status_code == 200 and 'token' not in r.json()
     client.cookies.clear()
     r = client.post('/api/submissions', params={'name': 'grace hopper'}, content=b)
     assert r.status_code == 409                                                    # taken
-    assert client.post('/login', data={'token': body['token']}, follow_redirects=False).status_code == 303
+    assert upload(client, body['token'], bundle_json('Third')).status_code == 200  # the token works for submit.py
 
 
 def test_per_ip_limits(env, monkeypatch):
@@ -147,7 +194,9 @@ def test_old_database_gets_new_columns(tmp_path, monkeypatch):
             assert 'ip' in {r['name'] for r in db.execute(f'PRAGMA table_info({t})')}
 
 
-def test_upload_and_render(env):
+def test_upload_is_checked_not_rendered(env):
+    """An upload is validated and stored as its bundle; nothing is rendered on the server (pages draw filters in the
+    browser, on the viewer's webcam or photo)."""
     client, C, M = env
     token = join(client, 'Ada')
     assert upload(client, 'wrong', bundle_json()).status_code == 401
@@ -155,16 +204,14 @@ def test_upload_and_render(env):
                                           stack=ROOT / 'filters/stacks/cat.json'))
     assert r.status_code == 200, r.text
     sid = r.json()['id']
-    for p in C.PHOTO_NAMES:
-        assert (C.SUBS / str(sid) / f'{p}.jpg').exists()
+    assert sorted(f.name for f in (C.SUBS / str(sid)).iterdir()) == ['bundle.json', 'meta.json']   # no previews, no LUT
     saved = json.loads((C.SUBS / str(sid) / 'bundle.json').read_text())
     assert 'source' not in saved['look'] and saved['stack']['layers'][0]['path'].startswith('asset:')
-    page = client.get(f'/f/{sid}')
-    assert page.status_code == 200 and 'Golden' in page.text
-    cube = (C.SUBS / str(sid) / 'look.cube').read_text().splitlines()           # the look as a LUT, linked on the page
-    assert f'/media/{sid}/look.cube' in page.text and 'LUT_3D_SIZE 33' in cube
-    rows = np.array([l.split() for l in cube if l[:1].isdigit()], float)
-    assert rows.shape == (33 ** 3, 3) and rows.min() >= 0 and rows.max() <= 1 and np.ptp(rows) > .5
+    assert r.json()['url'].endswith(f'/#f-{sid}')
+    page = client.get('/').text                                                 # in the feed, drawn live
+    assert f'id="f-{sid}"' in page and 'Golden' in page and f'data-filter="{sid}"' in page
+    assert '<img' not in page and '/photos/' not in page and '/static/editor/live.js' in page
+    assert client.get(f'/api/filters/{sid}/bundle').json()['bundle']['title'] == 'Golden'     # what the page draws
     with C.closing() as db:
         s = db.execute('SELECT * FROM submissions WHERE id = ?', (sid,)).fetchone()
         assert s['uses_face'] == 1 and s['placed'] == 1 and s['parts'] == 'look,stack'
@@ -207,67 +254,14 @@ def seed(C, n, day=TODAY.isoformat(), maker_voter=None):
         return [r[0] for r in db.execute('SELECT id FROM submissions WHERE maker = ? ORDER BY id', (mid,))]
 
 
-def test_voting_flow(env):
-    client, C, M = env
-    ids = seed(C, 4)
-    client.get(f'/vote/{TODAY}')                              # sets the voter cookie
-    seen = set()
-    while True:
-        m = client.get('/api/matchup', params={'day': TODAY.isoformat()}).json()
-        if m['done']:
-            break
-        pair = frozenset((m['a']['id'], m['b']['id']))
-        assert pair not in seen
-        seen.add(pair)
-        r = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': m['a']['id'], 'b': m['b']['id'],
-                                           'winner': min(pair), 'photo': m['photo']})
-        assert r.status_code == 200, r.text
-    assert len(seen) == 6                                     # every pair once
-    again = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
-                                           'photo': 'parrots'})
-    assert again.status_code == 409
-    with C.closing() as db:
-        rows = {r['id']: r for r in db.execute('SELECT * FROM submissions')}
-        assert all(r['placed'] for r in rows.values())
-        assert rows[ids[0]]['rating'] == max(r['rating'] for r in rows.values())   # lowest id always won
-
-
-def test_no_voting_on_own_or_closed(env):
-    client, C, M = env
-    client.get('/')                                           # cookie
-    voter = M.voter_id(type('R', (), {'cookies': client.cookies})())
-    mine = seed(C, 2, maker_voter=voter)
-    others = seed(C, 1)
-    m = client.get('/api/matchup', params={'day': TODAY.isoformat()}).json()
-    assert m['done']                                          # only one filter that isn't mine
-    r = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': mine[0], 'b': others[0], 'winner': mine[0],
-                                       'photo': 'parrots'})
-    assert r.status_code == 403
-    old = seed(C, 2, day='2026-11-01')
-    r = client.post('/api/vote', json={'day': '2026-11-01', 'a': old[0], 'b': old[1], 'winner': old[0],
-                                       'photo': 'parrots'})
-    assert r.status_code == 409
-
-
-def test_joining_links_the_browser(env):
+def test_first_post_links_the_browser(env):
     client, C, M = env
     client.cookies.clear()
-    join(client, 'Ada')                                       # straight to /join, no earlier visit
+    client.get('/make')                                       # the editor sets the voter cookie
+    assert client.post('/api/submissions', params={'name': 'Ada'}, content=bundle_json()).status_code == 200
     voter = M.voter_id(type('R', (), {'cookies': client.cookies})())
     with C.closing() as db:
         assert voter and db.execute('SELECT voter FROM makers').fetchone()[0] == voter
-
-
-def test_votes_need_a_cookie(env):
-    client, C, M = env
-    ids = seed(C, 2)
-    client.cookies.clear()
-    r = client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
-                                       'photo': 'parrots'})
-    assert r.status_code == 403
-    client.cookies.set('voter', 'forged.000')
-    assert client.post('/api/vote', json={'day': TODAY.isoformat(), 'a': ids[0], 'b': ids[1], 'winner': ids[0],
-                                          'photo': 'parrots'}).status_code == 403
 
 
 def test_web_editor_flow(env):
@@ -275,7 +269,7 @@ def test_web_editor_flow(env):
     client, C, M = env
     token = join(client, 'Ada')
     page = client.get('/make')
-    assert page.status_code == 200 and 'Submit as Ada' in page.text
+    assert page.status_code == 200 and 'Posting as <strong>Ada</strong>' in page.text
     starters = client.get('/api/starters').json()
     film = next(s for s in starters if s['name'] == 'film')
     assert all(L['type'] != 'image' and 'path' not in L for s in starters for L in s['layers'])
@@ -292,21 +286,17 @@ def test_web_editor_flow(env):
          'assets': {'texture_4.png': base64.b64encode(buf.getvalue()).decode()}}
     r = client.post('/api/submissions', json=b)
     assert r.status_code == 200, r.text
-    page = client.get(f"/f/{r.json()['id']}")
-    assert page.status_code == 200 and 'look.cube' not in page.text           # no colour look: no LUT
+    assert (C.SUBS / str(r.json()['id']) / 'bundle.json').exists()
     client.cookies.clear()
     assert client.post('/api/submissions', json=b).status_code == 401
-    r = client.post('/login', data={'token': token}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers['location'] == '/make'
-    assert 'Submit as Ada' in client.get('/make').text
-    assert client.post('/login', data={'token': 'nope'}).text.count('match anyone') == 1
+    assert upload(client, token, json.dumps(b)).status_code == 200            # the token still works (submit.py)
 
 
 def test_forged_maker_cookie(env):
     client, C, M = env
     join(client, 'Ada')
     client.cookies.set('maker', '1.0000')
-    assert 'Submit as' not in client.get('/make').text
+    assert 'Posting as' not in client.get('/make').text
 
 
 def test_face_regions_export_matches_python():
@@ -361,10 +351,11 @@ def test_test_photo_set():
             assert (d / f"{p['name']}_face.npy").exists() and (d / f"{p['name']}_face.json").exists()
 
 
-def test_credits_page(env):
+def test_no_test_photos_on_the_site(env):
+    """Filters are drawn on the viewer's webcam or photo: the site serves no test photos (dev pages excepted)."""
     client, C, M = env
-    r = client.get('/credits')
-    assert r.status_code == 200 and 'Unsplash' in r.text and 'Kodak' in r.text and 'Kaggle' in r.text
+    assert client.get('/photos/person_01.jpg').status_code == 404
+    assert 'never uploaded' in client.get('/').text
 
 
 def test_big_lens_drags_are_clipped_not_rejected(env):
@@ -398,8 +389,104 @@ def test_try_it(env):
     sid = client.post('/api/submissions', content=bundle_json('Tryable', stack=ROOT / 'filters/stacks/cat.json')).json()['id']
     r = client.get(f'/api/filters/{sid}/bundle')
     assert r.status_code == 200 and r.json()['maker'] == 'Ada' and r.json()['bundle']['title'] == 'Tryable'
-    assert f'/make?try={sid}' in client.get(f'/f/{sid}').text and f'/make?try={sid}' in client.get(f'/day/{TODAY}').text
+    assert f'/make?try={sid}' in client.get('/').text
     with C.closing() as db:
         db.execute("UPDATE submissions SET status = 'hidden' WHERE id = ?", (sid,))
     assert client.get(f'/api/filters/{sid}/bundle').status_code == 404       # hidden filters can't be tried
     assert client.get('/api/filters/999/bundle').status_code == 404
+
+
+def test_submit_left_label(env):
+    client, C, M = env
+    at = dt.datetime(2026, 12, 6, 15, 0, tzinfo=C.TZ)
+    assert C.submit_left_label(at) == '9h'
+    assert C.submit_left_label(at.replace(hour=23, minute=15)) == '45m'
+
+
+def test_feed_votes(env):
+    client, C, M = env
+    ids = seed(C, 3)
+    client.cookies.clear()
+    vote = lambda sid, v: client.post('/api/upvote', json={'id': sid, 'value': v})
+    assert vote(ids[0], 1).status_code == 403                                   # no voter cookie yet
+    client.get('/')
+    assert vote(ids[1], 1).json() == {'id': ids[1], 'score': 1, 'mine': 1}
+    assert vote(ids[1], 1).json()['score'] == 1                                 # one vote per browser
+    assert vote(ids[2], -1).json()['score'] == -1
+    assert vote(ids[1], -1).json()['score'] == -1                               # changed its mind
+    assert vote(ids[1], 0).json() == {'id': ids[1], 'score': 0, 'mine': 0}      # cleared
+    assert vote(ids[0], 1).status_code == 200
+    page = client.get('/').text
+    assert page.index(f'id="f-{ids[0]}"') < page.index(f'id="f-{ids[1]}"') < page.index(f'id="f-{ids[2]}"')   # by score
+    assert vote(ids[0], 2).status_code == 400 and vote(999, 1).status_code == 404
+    old = seed(C, 1, day='2026-11-01')
+    assert vote(old[0], 1).status_code == 200                                   # every day stays open for votes
+
+
+def test_no_votes_on_your_own(env):
+    client, C, M = env
+    client.get('/')
+    voter = M.voter_id(type('R', (), {'cookies': client.cookies})())
+    mine = seed(C, 1, maker_voter=voter)
+    assert client.post('/api/upvote', json={'id': mine[0], 'value': 1}).status_code == 403
+
+
+def test_answering_a_request(env):
+    client, C, M = env
+    join(client, 'Ada')
+    rid = client.post('/api/requests', json={'text': 'Flash on, 2003 point-and-shoot'}).json()['id']
+    page = client.get('/').text
+    assert f'id="r-{rid}"' in page and f'/make?request={rid}' in page and 'No takes yet' in page
+    mk = client.get(f'/make?request={rid}').text
+    assert "Answer A Request" in mk and "Original Filter" not in mk and f'id="request-pick" value="{rid}"' in mk
+    assert client.post('/api/submissions', params={'request': 999}, content=bundle_json('X')).status_code == 404
+    sid = client.post('/api/submissions', params={'request': rid}, content=bundle_json('Flashy')).json()['id']
+    page = client.get('/').text
+    assert f'href="#r-{rid}"' in page and f'class="rbtn hp-take" href="/#f-{sid}"' in page and f'id="f-{sid}"' in page
+
+
+def test_request_votes(env):
+    client, C, M = env
+    rid = client.post('/api/requests', json={'text': 'Underwater disco'}).json()['id']
+    vote = lambda v: client.post('/api/upvote', json={'id': rid, 'kind': 'request', 'value': v})
+    assert vote(1).status_code == 403                                           # your own request
+    other = type(client)(M.app)
+    other.get('/')
+    r = other.post('/api/upvote', json={'id': rid, 'kind': 'request', 'value': 1})
+    assert r.status_code == 200 and r.json()['score'] == 1
+    assert other.post('/api/upvote', json={'id': rid, 'kind': 'request', 'value': -1}).json()['score'] == -1
+
+
+def test_admin_delete(env):
+    client, C, M = env
+    join(client, 'Ada')
+    sid = client.post('/api/submissions', content=bundle_json('Gone')).json()['id']
+    rid = client.post('/api/requests', json={'text': 'Something spooky'}).json()['id']
+    assert client.post('/api/admin/delete', json={'kind': 'filter', 'id': sid}).status_code == 403
+    assert 'class="rbtn hp-del"' not in client.get('/').text
+    assert client.get('/admin').status_code == 200 and 'Sign in with Google' in client.get('/admin').text
+    email = 'kgnaromin@berkeley.edu'
+    client.cookies.set('admin', f'{email}.{M._sign("admin:" + email)}')
+    client.cookies.set('admin', 'riya_sehgal@berkeley.edu.forged')              # a forged cookie is ignored
+    assert client.post('/api/admin/delete', json={'kind': 'filter', 'id': sid}).status_code == 403
+    client.cookies.set('admin', f'{email}.{M._sign("admin:" + email)}')
+    assert 'class="rbtn hp-del"' in client.get('/').text
+    assert client.post('/api/admin/delete', json={'kind': 'filter', 'id': sid}).status_code == 200
+    assert client.post('/api/admin/delete', json={'kind': 'request', 'id': rid}).status_code == 200
+    page = client.get('/').text
+    assert f'id="f-{sid}"' not in page and f'id="r-{rid}"' not in page
+    assert client.get(f'/api/filters/{sid}/bundle').status_code == 404
+
+
+def test_post_destinations(env):
+    client, C, M = env
+    join(client, 'Ada')
+    fotd = client.post('/api/submissions', content=bundle_json('Daily')).json()['id']
+    orig = client.post('/api/submissions', params={'dest': 'original'}, content=bundle_json('Mine')).json()['id']
+    assert client.post('/api/submissions', params={'dest': 'nowhere'}, content=bundle_json('X')).status_code == 400
+    page = client.get('/').text
+    assert f'id="f-{fotd}"' in page and f'id="f-{orig}"' in page
+    post = lambda i: page[page.index(f'id="f-{i}"'):page.index(f'id="f-{i}"') + 400]
+    assert 'data-dest="prompt"' in post(fotd) and 'data-dest="original"' in post(orig)
+    assert 'Original Filter' in client.get('/make').text
+    assert 'Answer A Request' not in client.get('/make').text                    # only from a request card

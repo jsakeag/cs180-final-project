@@ -3,10 +3,14 @@
   "name": "film",
   "layers": [
     {
-      "type": "solid",
+      "type": "gradient",
       "blend": "soft_light",
       "opacity": 0.35,
-      "color": "#ffb46b"
+      "colors": [
+        "#ffb46b",
+        "#ffb46b"
+      ],
+      "angle": 90
     },
     {
       "type": "glow",

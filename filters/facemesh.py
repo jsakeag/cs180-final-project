@@ -184,6 +184,14 @@ def eval_ops(f, ops):
             off[:, 0] -= op['amount'] * f[:, 0] * t
         elif kind == 'stretch':    # scale the whole face: [sx, sy] - 1
             off += f * (np.asarray(op['by'], dtype='float32'))
+        elif kind == 'swirl':      # twist around a point: amount = turn (radians) at the centre, fading with distance
+            for at in np.atleast_1d(op['at']) if not isinstance(op['at'], str) else [op['at']]:
+                c = _center(f, at)
+                d = f - c
+                a = op['amount'] * np.exp(-(d ** 2).sum(1) / (2 * op['radius'] ** 2))
+                cos, sin = np.cos(a), np.sin(a)
+                off[:, 0] += cos * d[:, 0] - sin * d[:, 1] - d[:, 0]
+                off[:, 1] += sin * d[:, 0] + cos * d[:, 1] - d[:, 1]
         else:
             raise ValueError(f'unknown lens op {kind!r}')
     return off.astype('float32')
@@ -201,6 +209,10 @@ PRESETS = {
               dict(type='bulge', at='lips', radius=.25, amount=-.4),
               dict(type='stretch', by=[0, .1])],
     'long_face': [dict(type='stretch', by=[-.08, .2])],
+    # From the Face warp lab notebook: a bubble nose, a face pinched towards the nose, a portrait twisted around it.
+    'bubble_nose': [dict(type='bulge', at='nose', radius=.3, amount=1.1)],
+    'pinched': [dict(type='bulge', at='nose', radius=.8, amount=-.45)],
+    'twisted': [dict(type='swirl', at='nose', radius=.55, amount=1.4)],
 }
 
 

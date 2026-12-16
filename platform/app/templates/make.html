@@ -1,105 +1,184 @@
 {% extends "base.html" %}
-{% block title %}Make a filter · Filter of the Day{% endblock %}
+{% block title %}Make a filter · Sobel{% endblock %}
+{% block bodyclass %}editor-page{% endblock %}
 {% block header %}
-<header class="top editor-top">
-  <a class="brand back" href="/" title="Back to Filter of the Day: today's filters, voting and the archive">← Filter of the Day</a>
-<div class="toolbar" role="toolbar" aria-label="Editor">
-  <button class="button ghost" id="webcam">Webcam</button>
-  <label class="button ghost" for="own-photo">Open Photo</label>
-  <input type="file" id="own-photo" accept="image/*" hidden>
-  <button class="button ghost" id="match-look" title="Pick a photo you love: its colours and light are matched onto yours">Match a Look</button>
-  <span id="facestatus"></span>
-  <span class="spacer"></span>
-  <div class="tools">
-  <button class="button ghost tool" id="undo" title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo" disabled>↶</button>
-  <button class="button ghost tool" id="redo" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo" disabled>↷</button>
-  <button class="button ghost" id="hold" title="Hold (or hold Space) to see the original">Compare</button>
-  <button class="button ghost" id="export-lut"
-    title="Download the colour part as a .cube LUT for Lightroom, Premiere, CapCut, Resolve…">Export LUT</button>
-  <button class="button" id="save-photo" title="Download the picture with your filter, full size">Save Photo</button>
+<header class="menubar">
+  <a class="mb-cell mb-logo" href="/" title="Back to Sobel: today's filters, voting and requests">
+    <span class="sun" aria-hidden="true">☼</span>Sobel</a>
+  <div class="mb-group" role="group" aria-label="Picture">
+    <span class="mb-label">Picture</span>
+    <button type="button" id="webcam">Webcam</button>
+    <label for="own-photo" id="photo-btn">Open Photo</label>
+    <input type="file" id="own-photo" accept="image/*" hidden>
   </div>
-</div>
+  <div class="mb-group" role="group" aria-label="Edit">
+    <span class="mb-label">Edit</span>
+    <button type="button" id="undo" title="Undo (⌘Z / Ctrl+Z)" disabled>Undo</button>
+    <button type="button" id="redo" title="Redo (⇧⌘Z / Ctrl+Y)" disabled>Redo</button>
+  </div>
+  <div class="mb-group" role="group" aria-label="Download">
+    <span class="mb-label">Download</span>
+    <button type="button" id="export-lut" title="The colour part as a .cube LUT for Lightroom, Premiere, CapCut, Resolve…">LUT</button>
+    <button type="button" id="save-photo" title="The picture with your filter, full size">Photo</button>
+  </div>
+  <span class="mb-spacer"></span>
+  <div class="mb-cell mb-prompt">{% if prompt %}Today: <strong>{{ prompt }}</strong>{% else %}No Prompt Today{% endif %}</div>
+  {% if prompt %}<div class="mb-cell mb-clock" title="Posting for today's prompt closes at midnight (Pacific)"><span class="clock" aria-hidden="true"></span>{{ time_left }} Left</div>{% endif %}
 </header>
 {% endblock %}
 {% block main %}
-<section class="prompt compact">
-  <p class="day">{% if prompt %}Today · {{ today }}{% else %}No prompt today{% endif %}</p>
-  <h1>{{ prompt or 'Make a filter' }}</h1>
-
-</section>
 <div id="try-banner" class="try-banner" hidden>
   <div><strong>Trying <span id="try-title"></span></strong> on your face. Your own filter is safe.</div>
-  <div class="actions"><a class="button ghost" href="/make">Back to my filter</a>
-    <button class="button" id="try-copy">Edit a copy</button></div>
+  <div class="actions"><a class="button ghost" href="/make">Back To My Filter</a>
+    <button class="button" id="try-copy">Edit A Copy</button></div>
 </div>
 <div class="editor">
   <div class="stage">
-    <div class="viewport">
-      <canvas id="preview"></canvas>
-      <canvas id="overlay"></canvas>
-    </div>
-    <div class="gallery" aria-label="Presets">
-      <div class="strip-row">
-        <div class="strip-group"><p class="strip-label">Colour presets</p><div class="strip" id="preset-strip"></div></div>
-        <div class="strip-group" id="look-group"><p class="strip-label">CS180 looks</p><div class="strip" id="look-strip"></div></div>
+    <section class="win preview-win" aria-label="Preview">
+      <div class="win-bar"><span class="win-box" aria-hidden="true"></span><span class="win-title">Make A Filter</span><span class="win-box" aria-hidden="true"></span></div>
+      <div class="viewport">
+        <canvas id="preview"></canvas>
+        <canvas id="overlay"></canvas>
       </div>
-      <div class="strip-row">
-        <div class="strip-group"><p class="strip-label">Face lenses</p><div class="strip" id="lens-strip"></div></div>
+      <div class="win-status">
+        <span id="source-badge" hidden><i class="dot"></i><span>Live Webcam</span></span>
+        <span id="facestatus" hidden></span>
+        <span id="layer-count">1 Layer</span>
+        <span class="spacer"></span>
+        <button class="rbtn" id="hold" title="Hold (or hold Space) to see the original">Compare</button>
+        <button class="rbtn" id="freeze" hidden>Freeze Frame</button>
       </div>
-    </div>
-    <p class="muted small">Your camera and photos stay on your device. When you submit, the site renders your filter
-      on its {{ photo_count }} test photos for the voting.</p>
+    </section>
+
+    <section class="win" aria-labelledby="post-head">
+      <div class="win-bar"><span class="win-box" aria-hidden="true"></span><h2 class="win-title" id="post-head">Name It And Post</h2><span class="win-box" aria-hidden="true"></span></div>
+      <div class="win-body post-card">
+      <label class="field-label" for="title">Filter Name</label>
+      <div class="name-row">
+        <input id="title" maxlength="60" placeholder="e.g. Golden Hour Glow" autocomplete="off">
+        <button class="rbtn primary" id="submit" {% if not prompt %}disabled{% endif %}>Post Filter</button>
+      </div>
+      {% if not maker %}
+      <div id="name-row">
+        <label class="field-label" for="maker-name">Your Name</label>
+        <input id="maker-name" maxlength="30" placeholder="Shown with your filter" autocomplete="nickname">
+      </div>
+      {% else %}
+      <p class="muted small">Posting as <strong>{{ maker }}</strong>.</p>
+      {% endif %}
+      <p class="field-label">Post It To</p>
+      <div class="destinations" role="radiogroup">
+        {% if asked %}{# came from a request card's "Answer with your take": that request is the only place to post #}
+        <label class="dest{% if not prompt %} off{% endif %}">
+          <input type="radio" name="dest" value="request" {% if prompt %}checked{% else %}disabled{% endif %}>
+          <span><strong>Answer A Request</strong>
+            <small>“{{ asked.text|truncate(90) }}” · under Request in the feed</small></span>
+        </label>
+        {% else %}
+        <label class="dest{% if not prompt %} off{% endif %}">
+          <input type="radio" name="dest" value="prompt" {% if prompt %}checked{% else %}disabled{% endif %}>
+          <span><strong>{% if prompt %}Today’s prompt: {{ prompt }}{% else %}No Prompt Today{% endif %}</strong>
+            <small>{% if prompt %}Under FOTD in the feed · {{ time_left }} Left{% else %}Come back tomorrow{% endif %}</small></span>
+        </label>
+        <label class="dest{% if not prompt %} off{% endif %}">
+          <input type="radio" name="dest" value="original" {% if not prompt %}disabled{% endif %}>
+          <span><strong>Original Filter</strong>
+            <small>Your own idea: under Original in the feed</small></span>
+        </label>
+        {% endif %}
+      </div>
+      {% if asked %}<input type="hidden" id="request-pick" value="{{ asked.id }}">{% endif %}
+      {% if asked %}<span id="answering" data-request="{{ asked.id }}" hidden></span>{% endif %}
+      <p id="status" class="muted" aria-live="polite"></p>
+      <p class="muted small">Your camera and photos stay on your device: only the filter's settings are uploaded.</p>
+      </div>
+    </section>
   </div>
-  <aside class="panel">
-    <section class="strength-panel" aria-label="Strength">
-      <div id="strength-sliders" class="ctl-group" title="How much of the whole colour change to apply: the look, the sliders, split toning and fade"></div>
-      <div id="match-sliders" class="ctl-group" hidden></div>
-    </section>
-    <label class="ctl wide"><span>Title</span><input id="title" maxlength="60" placeholder="Name your filter"></label>
-    <section class="lens-panel">
-      <div class="panel-head"><strong>Face lens</strong><span id="lens-name" class="muted small"></span></div>
-      <div class="row">
-        <button class="button ghost small-btn" id="edit-mesh">Edit the mesh</button>
-        <button class="button ghost small-btn" id="mesh-reset" hidden
-          title="Back to the face as it is: no lens preset and no drags (Undo brings it back)">Reset the mesh</button>
-        <button class="button ghost small-btn" id="freeze" hidden>Freeze frame</button>
+
+  <aside class="win layers-card" aria-labelledby="layers-head">
+    <div class="win-bar"><span class="win-box" aria-hidden="true"></span><h2 class="win-title" id="layers-head">Layers</h2><span class="win-box" aria-hidden="true"></span></div>
+    <div class="win-body">
+    <p class="hint">Drag to reorder · the top layer sits on top</p>
+    <div class="layers-scroll">
+    <ol id="layers" class="layers" aria-label="Effect layers"></ol>
+    <div id="base-layers" class="layers">
+      <div class="layer pinned open" id="image-layer">
+        <div class="layer-head" data-open="image">
+          <span class="grip off" aria-hidden="true"></span>
+          <span class="licon image" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/></svg></span>
+          <span class="lname"><strong>Image</strong><small id="image-sub">No Preset</small></span>
+          <button class="eye" id="image-eye" title="Show / hide the colour" aria-pressed="true"></button>
+          <span class="updown" title="The colour always sits under the effect layers"><button disabled aria-label="Move up"></button><button disabled aria-label="Move down"></button></span>
+        </div>
+        <div class="layer-body">
+          <p class="sec">Start From A Look <span>· Optional</span></p>
+          <div class="strip-scroll">
+            <button type="button" class="tile match" id="match-look" title="Pick a photo you love: its colours and light are matched onto yours">
+              <span class="match-box"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/></svg></span><span>Match Photo</span></button>
+            <div class="strip" id="preset-strip"></div>
+            <div class="strip" id="look-group"><div class="strip" id="look-strip"></div></div>
+          </div>
+          <input type="file" id="look-photo" accept="image/*" hidden>
+          <p id="look-note" class="muted small" hidden></p>
+          <div id="match-sliders" class="ctl-group" hidden></div>
+          <div id="colour-sliders"></div>
+          <button type="button" class="link-btn small" id="colour-reset" title="Back to no colour change">Reset Colour</button>
+        </div>
       </div>
-      <div id="mesh-tools" hidden>
-        <p class="muted small">Drag the points on the face; nearby points follow. The lens follows the face as it moves.</p>
-        <label class="ctl"><span>Brush</span><input type="range" id="brush" min="0.03" max="1" step="0.01" value="0.15"><output id="brush-out">0.15</output></label>
-        <div class="row"><button class="icon wide-icon" id="lens-undo">Undo</button><button class="icon wide-icon" id="lens-reset">Reset drags</button></div>
+      <div class="layer pinned" id="lens-layer" hidden>
+        <div class="layer-head" data-open="lens">
+          <span class="grip off" aria-hidden="true"></span>
+          <span class="licon face" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.2c1.9 2 5.1 2 7 0"/><circle cx="9.3" cy="10" r=".6"/><circle cx="14.7" cy="10" r=".6"/></svg></span>
+          <span class="lname"><strong>Face · Shape</strong><small id="lens-name"></small></span>
+          <button class="eye" id="lens-eye" title="Show / hide the face shape" aria-pressed="true"></button>
+          <span class="updown" title="The face shape always applies first, under everything"><button disabled aria-label="Move up"></button><button disabled aria-label="Move down"></button></span>
+          <button class="trash" id="lens-remove" title="Remove the face shape" aria-label="Remove"></button>
+        </div>
+        <div class="layer-body">
+          <div class="seg" id="shape-tabs" role="group" aria-label="Which face shape" hidden></div>
+          <p class="sec">Pick A Shape</p>
+          <div class="face-tiles" id="lens-strip"></div>
+          <label class="ctl"><span>Amount</span><input type="range" id="lens-amount" min="0" max="150" step="1" value="100"><output id="lens-amount-out">100%</output></label>
+          <p class="sec">Shape It By Hand</p>
+          <div id="mesh-tools">
+            <div class="seg" id="mesh-tool" role="group" aria-label="Mesh tool">
+              <button type="button" class="on" data-tool="push" title="Drag points on the face">Push</button>
+              <button type="button" data-tool="bulge" title="Click to puff up the face there">Bulge</button>
+              <button type="button" data-tool="pinch" title="Click to pull the face in there">Pinch</button>
+              <button type="button" data-tool="swirl" title="Click to twist the face there">Swirl</button>
+            </div>
+            <p class="muted small" id="mesh-hint"></p>
+            <label class="ctl"><span>Brush Size</span><input type="range" id="brush" min="0.03" max="1" step="0.01" value="0.15"><output id="brush-out">0.15</output></label>
+            <div class="row">
+              <button class="rbtn" id="edit-mesh" aria-pressed="false" title="Show the face's points on the preview">Show Mesh</button>
+              <button class="rbtn" id="mesh-reset" title="Back to the face as it is: no shape and no edits (Undo brings it back)">Reset Shape</button>
+            </div>
+          </div>
+        </div>
       </div>
-    </section>
-    <section class="colour-panel">
-      <div class="panel-head"><strong>Colour</strong><span class="spacer"></span>
-        <button class="icon wide-icon" id="colour-reset" title="Back to no colour change">Reset</button></div>
-      <input type="file" id="look-photo" accept="image/*" hidden>
-      <p id="look-note" class="muted small" hidden></p>
-      <div id="colour-sliders"></div>
-    </section>
-    <div class="row">
-      <select id="add"><option value="">+ Add layer…</option>
-        <option value="glow">Glow</option><option value="blur">Blur</option><option value="mono">Black &amp; white</option>
-        <option value="grain">Film grain</option><option value="vignette">Vignette</option>
-        <option value="solid">Colour wash</option><option value="gradient">Gradient</option>
-        <option value="image">Texture image</option><option value="paint">Face paint</option></select>
-      <select id="starter"><option value="">Start from…</option></select>
-      <button class="icon" id="clear" title="Remove all layers">⟲</button>
     </div>
-    <p class="muted small">Layers apply bottom to top; the top of the list is the top layer.</p>
-    <ol id="layers" class="layers"></ol>
-    <p id="empty" class="muted" hidden>No layers yet: add one above.</p>
-    {% if not maker %}
-      <label class="ctl wide2" id="name-row"><span>Your name</span><input id="maker-name" maxlength="30"
-        placeholder="Shown with your filter" autocomplete="nickname"></label>
-    {% endif %}
-    <button class="button" id="submit" {% if not prompt %}disabled{% endif %}>{% if maker %}Submit as {{ maker }}{% else %}Submit{% endif %}</button>
-    {% if not maker %}<p class="muted small">Submitted before? <a href="/login">Sign in with your token</a>.</p>{% endif %}
-    <p id="status" class="muted" aria-live="polite"></p>
-    <p class="muted small">Previews here are rendered in your browser; the site re-renders your filter on the server.
-      Nothing but the filter's settings (and any texture image you add) is uploaded: the webcam and face tracking
-      run on your device only.</p>
+    </div>
+    <div class="add-wrap">
+      <select id="add-face" class="add" aria-label="Add a face layer">
+        <option value="">+ Face Layer</option>
+        <option value="lens">Face Shape</option>
+        <option value="paint">Face Paint</option>
+      </select>
+      <select id="add-effect" class="add" aria-label="Add an effect layer">
+        <option value="">+ Effect Layer</option>
+        <option value="glow">Glow</option><option value="blur">Blur</option><option value="grain">Grain</option>
+        <option value="vignette">Vignette</option><option value="gradient">Gradient</option>
+      </select>
+    </div>
+    <div class="stack-row">
+      <select id="stack-presets" aria-label="Load a stack preset" title="Load a ready-made stack of effect layers">
+        <option value="">Stack Presets</option>
+      </select>
+      <button type="button" class="rbtn" id="reset-all" title="Remove every layer and reset the Image layer">Reset All</button>
+    </div>
+    </div>
   </aside>
 </div>
 {% endblock %}
+{% block footer %}{% endblock %}
 {% block scripts %}<script type="module" src="/static/editor/make.js"></script>{% endblock %}

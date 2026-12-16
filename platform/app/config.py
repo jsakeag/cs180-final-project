@@ -17,21 +17,7 @@ if not SECRET:
     SECRET = secrets.token_hex(32)
     print('FILTERS_SECRET not set: using a random one (voter cookies reset on restart)', file=sys.stderr)
 TZ = ZoneInfo('America/Los_Angeles')
-SUBS = DATA / 'subs'                    # subs/<id>/: bundle.json, meta.json, <photo>.jpg, <photo>_thumb.jpg
-PHOTOS = CODE / 'testphotos'
-
-
-def _photos():
-    """Test photos from filters/testphotos/photos.json (FILTERS_PHOTOS=a,b,... narrows them, as bundle.py)."""
-    import json
-    photos = json.loads((PHOTOS / 'photos.json').read_text())
-    only = [n for n in os.environ.get('FILTERS_PHOTOS', '').split(',') if n]
-    return [p for p in photos if not only or p['name'] in only]
-
-
-PHOTO_LIST = _photos()
-PHOTO_NAMES = [p['name'] for p in PHOTO_LIST]
-PORTRAITS = [p['name'] for p in PHOTO_LIST if p['face']]
+SUBS = DATA / 'subs'                    # subs/<id>/: bundle.json, meta.json (filters are drawn in the browser)
 
 MAX_UPLOAD = 2_000_000
 PER_MAKER_PER_DAY = 0           # filters per name per day; 0 = unlimited
@@ -39,6 +25,15 @@ PER_IP_PER_DAY = 0              # filters from one address per day; 0 = unlimite
 NEW_NAMES_PER_IP_PER_DAY = 5
 VOTES_PER_HOUR = 300
 VOTES_PER_HOUR_IP = 600
+REQUESTS_PER_HOUR_IP = 10       # filter requests from one address per hour
+REQUEST_MAX = 280               # characters in a filter request
+
+# Admins sign in with Google (/admin) and can delete any post or request. The OAuth client comes from the
+# environment (/etc/filters.env on the server); its redirect URI is <SITE>/admin/google.
+ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get(
+    'FILTERS_ADMINS', 'riya_sehgal@berkeley.edu,kgnaromin@berkeley.edu').split(',') if e.strip()}
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '')
+GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '')
 
 
 def now():
@@ -59,6 +54,14 @@ def closes_at(day):
     """When voting on `day` ends (midnight at the end of the next day, Pacific)."""
     d = dt.date.fromisoformat(day) + dt.timedelta(days=2)
     return dt.datetime(d.year, d.month, d.day, tzinfo=TZ)
+
+
+def submit_left_label(at=None):
+    """'9h' / '45m': how long until today's prompt stops taking filters (midnight Pacific), for the editor."""
+    at = at or now()
+    d = at.date() + dt.timedelta(days=1)
+    mins = max(0, int((dt.datetime(d.year, d.month, d.day, tzinfo=TZ) - at).total_seconds() // 60))
+    return f'{mins // 60}h' if mins >= 60 else f'{mins}m'
 
 
 def closes_label(day):
@@ -89,6 +92,11 @@ def init():
         for table in ('makers', 'submissions'):         # added after launch: ALTER existing databases
             if 'ip' not in {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN ip TEXT NOT NULL DEFAULT ''")
+        if 'request' not in {r['name'] for r in db.execute('PRAGMA table_info(submissions)')}:
+            db.execute('ALTER TABLE submissions ADD COLUMN request INTEGER')   # the filter request it answers
+        if 'dest' not in {r['name'] for r in db.execute('PRAGMA table_info(submissions)')}:
+            db.execute("ALTER TABLE submissions ADD COLUMN dest TEXT NOT NULL DEFAULT 'prompt'")   # where it was posted
+            db.execute("UPDATE submissions SET dest = 'request' WHERE request IS NOT NULL")
 
 
 @contextmanager

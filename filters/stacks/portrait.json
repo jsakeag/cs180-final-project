@@ -14,20 +14,14 @@
       }
     },
     {
-      "type": "mono",
-      "blend": "normal",
-      "opacity": 0.7,
-      "mask": {
-        "face": "background",
-        "grow": 0.5,
-        "feather": 0.35
-      }
-    },
-    {
-      "type": "solid",
+      "type": "gradient",
       "blend": "soft_light",
       "opacity": 0.3,
-      "color": "#ffb980",
+      "colors": [
+        "#ffb980",
+        "#ffb980"
+      ],
+      "angle": 90,
       "mask": {
         "face": "face",
         "feather": 0.2
